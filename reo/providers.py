@@ -57,7 +57,13 @@ def _ollama(path: str, body=None, timeout: float = 1.5):
         OLLAMA + path, data=data,
         headers={"Content-Type": "application/json"} if data else {})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as answer:
+        host = (OLLAMA.split("//")[-1].split("/")[0].split(":")[0]).lower()
+        if host in ("localhost", "127.0.0.1", "::1", "[::1]"):
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            answer = opener.open(request, timeout=timeout)
+        else:
+            answer = urllib.request.urlopen(request, timeout=timeout)
+        with answer:
             return json.loads(answer.read() or b"{}")
     except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError):
         return None
