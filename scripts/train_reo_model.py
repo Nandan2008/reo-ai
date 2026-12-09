@@ -22,16 +22,59 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
-def _format_and_tokenize(row: dict, tokenizer, tools_schema: list[dict], max_len: int):
+CORE_TOOL_NAMES = (
+    "see_screen",
+    "click_on",
+    "agent_task",
+    "manage_workflow",
+    "build_site",
+    "call_reo_tool",
+    "run_command",
+    "control_system",
+    "remember",
+    "recall",
+)
+
+
+def _select_tools_for_row(
+    msgs: list[dict], tools_schema: list[dict], seed: int = 0, max_tools: int = 10
+) -> list[dict]:
+    """Build a compact tool list containing all called tools plus core distractors."""
+    if not tools_schema:
+        return []
+    by_name = {t["function"]["name"]: t for t in tools_schema if "function" in t}
+    chosen: list[str] = []
+    for m in msgs:
+        for tc in m.get("tool_calls") or []:
+            name = (tc.get("function") or {}).get("name")
+            if name and name in by_name and name not in chosen:
+                chosen.append(name)
+    for name in CORE_TOOL_NAMES:
+        if len(chosen) >= max_tools:
+            break
+        if name in by_name and name not in chosen:
+            chosen.append(name)
+    # Deterministic rotation by row index so tool order varies cleanly
+    if len(chosen) > 1:
+        offset = seed % len(chosen)
+        chosen = chosen[offset:] + chosen[:offset]
+    return [by_name[n] for n in chosen]
+
+
+def _format_and_tokenize(
+    row: dict, tokenizer, tools_schema: list[dict], max_len: int, seed: int = 0
+):
     """Apply Qwen2.5 chat + tool template and mask non-assistant tokens with -100."""
     msgs = row["messages"]
     has_tools = any("tool_calls" in m for m in msgs)
+    row_tools = _select_tools_for_row(msgs, tools_schema, seed=seed) if has_tools else None
     text = tokenizer.apply_chat_template(
         msgs,
-        tools=tools_schema if has_tools else None,
+        tools=row_tools,
         tokenize=False,
         add_generation_prompt=False,
     )
+    full_len = len(tokenizer(text, truncation=False)["input_ids"])
     enc = tokenizer(
         text,
         truncation=True,
@@ -72,6 +115,7 @@ def _format_and_tokenize(row: dict, tokenizer, tools_schema: list[dict], max_len
         "input_ids": input_ids,
         "attention_mask": enc["attention_mask"],
         "labels": labels,
+        "_truncated": full_len > max_len,
     }
 
 
@@ -244,8 +288,14 @@ def main() -> None:
     peft_model = get_peft_model(model, lora_cfg)
     peft_model.print_trainable_parameters()
 
-    tokenized = [_format_and_tokenize(r, tokenizer, tools_schema, args.max_len) for r in rows]
-    train_ds = Dataset.from_list(tokenized)
+    tokenized_raw = [
+        _format_and_tokenize(r, tokenizer, tools_schema, args.max_len, seed=i)
+        for i, r in enumerate(rows)
+    ]
+    truncated_n = sum(1 for item in tokenized_raw if item.pop("_truncated", False))
+    labeled_tokens = sum(sum(1 for x in item["labels"] if x != -100) for item in tokenized_raw)
+    print(f"Tokenized {len(tokenized_raw)} rows | truncated: {truncated_n} | assistant_tokens: {labeled_tokens}")
+    train_ds = Dataset.from_list(tokenized_raw)
 
     adapter_dir = ROOT / "checkpoints" / "reo-lora-adapter"
     train_args = TrainingArguments(

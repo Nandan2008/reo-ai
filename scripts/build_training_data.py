@@ -120,6 +120,18 @@ def _curated_examples() -> list[dict]:
             _msg_tool("call_1", "Started autonomous goal #7a2c10: Organize downloads report and summarize key findings."),
             _msg_assistant("[happy] Started autonomous goal 7a2c10 in the background and I will notify you once it finishes."),
         ],
+        [
+            _msg_user("Search my repo for the TTS bugs, fix them, and run the tests autonomously."),
+            _msg_assistant(tool_calls=[{"name": "agent_task", "arguments": {"action": "start_goal", "objective": "Search repo for TTS bugs, fix them, and run tests"}}]),
+            _msg_tool("call_1", "Started autonomous goal #9b41e2: Search repo for TTS bugs, fix them, and run tests."),
+            _msg_assistant("[happy] Started autonomous goal 9b41e2 to locate the TTS bugs, patch them, and verify with tests."),
+        ],
+        [
+            _msg_user("Build a plan to clean my Desktop."),
+            _msg_assistant(tool_calls=[{"name": "agent_task", "arguments": {"action": "plan", "objective": "Clean Desktop", "steps": ["List Desktop files", "Group files by type into folders", "Remove temporary shortcuts"]}}]),
+            _msg_tool("call_1", "Plan recorded with 3 step(s); starting step 1: List Desktop files."),
+            _msg_assistant("[neutral] I have a three-step plan ready to list, organize, and clean your Desktop."),
+        ],
         # Workflows & Timers
         [
             _msg_user("Set a timer for 20 minutes called Deep Work."),
@@ -132,6 +144,20 @@ def _curated_examples() -> list[dict]:
             _msg_assistant(tool_calls=[{"name": "manage_workflow", "arguments": {"action": "save_routine", "name": "dev setup", "steps": ["open vs code", "open chrome"]}}]),
             _msg_tool("call_1", "Saved routine 'dev setup' with 2 step(s)."),
             _msg_assistant("[happy] Saved your dev setup routine with VS Code and Chrome."),
+        ],
+        [
+            _msg_user("Show my active timers and saved routines."),
+            _msg_assistant(tool_calls=[{"name": "manage_workflow", "arguments": {"action": "list_timers"}}, {"name": "manage_workflow", "arguments": {"action": "list_routines"}}]),
+            _msg_tool("call_1", "Active timers: Deep Work (19m left)."),
+            _msg_tool("call_2", "Saved routines: dev setup."),
+            _msg_assistant("[neutral] You have Deep Work running with 19 minutes left, and your dev setup routine is saved."),
+        ],
+        # Direct shell & system controls
+        [
+            _msg_user("Check git status in this folder."),
+            _msg_assistant(tool_calls=[{"name": "run_command", "arguments": {"command": "git status -s"}}]),
+            _msg_tool("call_1", "M reo/providers.py"),
+            _msg_assistant("[neutral] Only reo providers dot py has local modifications right now."),
         ],
         # Website building & React scaffolding
         [
@@ -193,10 +219,19 @@ def _chat_log_examples() -> list[dict]:
         reo = " ".join(str(obj.get("reo") or "").split()).strip()
         if len(you.split()) < 2 or len(reo.split()) < 2:
             continue
-        # Skip old verbose tab-title echo noise
-        if "was already open, so reo brought it" in reo.lower() and len(reo) > 85:
+        # Skip old verbose tab-title echo noise and stale window-glitch prompts
+        lower_reo = reo.lower()
+        if any(
+            bad in lower_reo
+            for bad in (
+                "was already open, so reo brought it",
+                "window titled 'claude'",
+                "would you like me to bring that forward",
+                "type and press enter myself",
+            )
+        ):
             continue
-        key = (you.lower(), reo.lower())
+        key = (you.lower(), lower_reo)
         if key in seen:
             continue
         seen.add(key)
@@ -214,9 +249,9 @@ def _chat_log_examples() -> list[dict]:
 
 def build_dataset(out_path: Path = OUT_PATH) -> tuple[int, Path]:
     curated = _curated_examples()
-    logged = _chat_log_examples()
-    # Upweight curated tool/agentic behaviors (3x) alongside logged conversations
-    combined = curated * 3 + logged
+    logged = _chat_log_examples()[:35]
+    # Upweight curated tool/agentic behaviors (4x) alongside clean logged conversations
+    combined = curated * 4 + logged
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8") as f:
         for row in combined:
