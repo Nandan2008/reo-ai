@@ -4,6 +4,7 @@ __pycache__/
 diagnose.wav
 reo.log
 memory.json
+workflows.json
 chats.jsonl
 voiceprint.json
 data/

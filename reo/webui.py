@@ -7,7 +7,9 @@ look good use exactly this trick - a local HTML page hosted in a desktop window.
 Same interface as the Tk Display, so main() does not care which is in use.
 """
 import json
+import os
 import queue
+import re
 import threading
 import time
 import webbrowser
@@ -15,11 +17,41 @@ from pathlib import Path
 
 import webview
 
-from . import providers, workspace
+from . import config, providers, workspace
 from .stats import session as stats
 
 PAGE = Path(__file__).resolve().parent / "hud" / "index.html"
 _window = None          # kept out of the exposed object on purpose
+
+
+_CONFIG_ENV_MAP = {
+    "ALLOW_SHELL": "REO_ALLOW_SHELL",
+    "ALLOW_MOUSE": "REO_ALLOW_MOUSE",
+    "AUTO_UNMUTE": "REO_AUTO_UNMUTE",
+}
+
+
+def _persist_env_flag(env_key: str, val_str: str) -> None:
+    """Update or append an env key in .env cleanly without altering other keys."""
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    if not env_path.exists():
+        return
+    try:
+        lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        pattern = re.compile(rf"^\s*{re.escape(env_key)}\s*=")
+        updated = False
+        new_lines = []
+        for line in lines:
+            if pattern.match(line):
+                new_lines.append(f"{env_key}={val_str}")
+                updated = True
+            else:
+                new_lines.append(line)
+        if not updated:
+            new_lines.append(f"{env_key}={val_str}")
+        env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 class Bridge:
@@ -123,6 +155,75 @@ class Bridge:
         except Exception:
             pass
         return False
+
+    def get_hud_state(self):
+        """Return live runtime flags, remembered facts, active timers, and saved routines."""
+        from . import workflows
+        from .memory import memory
+
+        with memory._lock:
+            facts = [f["text"] for f in memory.facts]
+        return {
+            "config": {
+                "ALLOW_SHELL": bool(config.ALLOW_SHELL),
+                "ALLOW_MOUSE": bool(config.ALLOW_MOUSE),
+                "AUTO_UNMUTE": bool(config.AUTO_UNMUTE),
+                "MODE": str(config.MODE),
+                "TTS_BACKEND": str(config.TTS_BACKEND),
+            },
+            "memory": list(reversed(facts)),
+            "timers": workflows.scheduler.list_timers(),
+            "routines": workflows.scheduler.list_routines(),
+        }
+
+    def set_runtime_config(self, key: str, value: bool):
+        """Toggle runtime safety/behavior flags live and persist to .env."""
+        env_key = _CONFIG_ENV_MAP.get(key)
+        if not env_key:
+            return {"ok": False, "error": f"Unsupported setting: {key}"}
+        enabled = bool(value)
+        setattr(config, key, enabled)
+        os.environ[env_key] = "1" if enabled else "0"
+        _persist_env_flag(env_key, "1" if enabled else "0")
+        if key in ("ALLOW_SHELL", "ALLOW_MOUSE"):
+            try:
+                from . import brain
+                brain.refresh_tools()
+            except Exception:
+                pass
+        return {"ok": True, "key": key, "value": enabled}
+
+    def delete_memory(self, text: str) -> bool:
+        """Forget a remembered fact shown in the HUD."""
+        from .memory import memory
+        res = memory.forget(text)
+        return res.startswith("Forgot:")
+
+    def add_timer(self, minutes: float, label: str = "") -> dict:
+        """Create a timer directly from the HUD."""
+        from . import workflows
+        secs = max(5.0, float(minutes) * 60.0)
+        return workflows.scheduler.set_timer(secs, label=label or "HUD Timer")
+
+    def cancel_timer(self, timer_id: str) -> str:
+        """Cancel an active timer from the HUD."""
+        from . import workflows
+        return workflows.scheduler.cancel_timer(timer_id)
+
+    def run_routine(self, name: str) -> str:
+        """Run a saved routine from the HUD."""
+        from . import workflows
+        return workflows.scheduler.run_routine(name)
+
+    def save_routine(self, name: str, steps: list[str]) -> str:
+        """Save or update a named multi-step routine from the HUD."""
+        from . import workflows
+        return workflows.scheduler.save_routine(name, steps)
+
+    def delete_routine(self, name: str) -> str:
+        """Delete a saved routine from the HUD."""
+        from . import workflows
+        return workflows.scheduler.delete_routine(name)
 
     def poll(self):
         """Everything the page wants, and never an exception.
@@ -228,7 +329,8 @@ def _device():
         battery = psutil.sensors_battery()
         cpu = psutil.cpu_percent()
         memory = psutil.virtual_memory().percent
-        rows = [["CPU", f"{cpu:.0f}%", cpu], ["MEM", f"{memory:.0f}%", memory]]
+        disk = psutil.disk_usage("C:\\").percent
+        rows = [["CPU", f"{cpu:.0f}%", cpu], ["MEM", f"{memory:.0f}%", memory], ["DISK", f"{disk:.0f}%", disk]]
         if battery:
             rows.append(["PWR", f"{battery.percent:.0f}%", battery.percent])
         else:

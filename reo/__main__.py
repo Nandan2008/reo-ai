@@ -189,6 +189,8 @@ def _tee_to_logfile():
         log = open(path, "a", encoding="utf-8", buffering=1)
     except OSError:
         return
+    import atexit
+    atexit.register(log.close)
     log.write(f"\n===== started {datetime.now():%Y-%m-%d %H:%M:%S} =====\n")
 
     class Tee:
@@ -536,6 +538,20 @@ def main():
 
 
 def _loop(listener, brain, waker, toggle, combination, ui):
+    from . import workflows
+
+    def _on_timer(item: dict) -> None:
+        label = item.get("label") or "Timer"
+        spoken = f"Reminder: {label}." if label != "Timer" else "Your timer is up."
+        workflows._notify_windows("Reo Reminder", spoken)
+        if ui:
+            ui.line("note", f"⏰ {spoken}")
+        try:
+            speak(spoken, ui)
+        except Exception:
+            pass
+
+    workflows.scheduler.start(on_trigger=_on_timer)
     speak("Reo online.", ui)
     why = "the window was closed"
 
@@ -635,6 +651,7 @@ def _loop(listener, brain, waker, toggle, combination, ui):
     else:
         why = "the window was closed"
 
+    workflows.scheduler.stop()
     # The log used to simply stop, which told him nothing about whether reo
     # had been closed or had fallen over.
     print(f"\n===== reo stopped: {why} =====")

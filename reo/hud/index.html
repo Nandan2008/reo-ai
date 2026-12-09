@@ -769,6 +769,38 @@
     display: flex; align-items: center; gap: 8px;
   }
   .settings-card-title::before { content: "▪"; color: var(--cyan-primary); }
+  .toggle-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 4px;
+    background: rgba(8, 12, 24, 0.55); border: 1px solid rgba(var(--sys-r), var(--sys-g), var(--sys-b), 0.14);
+  }
+  .toggle-label { font-size: 11px; color: var(--text-white); font-weight: 500; }
+  .toggle-sub { font-size: 9.5px; color: var(--text-muted); font-family: var(--font-mono); }
+  .toggle-pill {
+    min-width: 52px; padding: 4px 10px; border-radius: 3px; cursor: pointer;
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 700;
+    border: 1px solid var(--cyan-border); background: rgba(255,255,255,0.04);
+    color: var(--text-muted); transition: all 0.2s;
+  }
+  .toggle-pill.on {
+    background: rgba(16, 185, 129, 0.18); border-color: var(--emerald-ok);
+    color: var(--emerald-ok); box-shadow: 0 0 10px rgba(16, 185, 129, 0.2);
+  }
+  .hud-list {
+    display: flex; flex-direction: column; gap: 6px;
+    max-height: 170px; overflow-y: auto;
+  }
+  .hud-list-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 6px 8px; border-radius: 3px; font-size: 11px;
+    background: rgba(8, 12, 24, 0.45); border: 1px solid rgba(255,255,255,0.06);
+  }
+  .mini-btn {
+    background: transparent; border: 1px solid var(--cyan-border);
+    color: var(--cyan-primary); font-family: var(--font-mono); font-size: 9px;
+    padding: 2px 7px; border-radius: 3px; cursor: pointer; flex-shrink: 0;
+  }
+  .mini-btn:hover { background: var(--cyan-dim); }
 
   /* ---- Footer Status Strip ---- */
   footer {
@@ -866,9 +898,9 @@
     <div class="chips-row">
       <div class="chip" data-cmd="what time is it">⏱ Time</div>
       <div class="chip" data-cmd="why are you slow">⚡ Stats</div>
+      <div class="chip" data-cmd="what is on my screen">👁 Vision</div>
+      <div class="chip" data-cmd="list timers">⏰ Timers</div>
       <div class="chip" data-cmd="what is on my clipboard">📋 Clipboard</div>
-      <div class="chip" data-cmd="take a screenshot">📸 Screen</div>
-      <div class="chip" data-cmd="open brave and open youtube">🎵 YouTube</div>
     </div>
 
     <div class="cmd-bar">
@@ -1057,6 +1089,53 @@
     <div class="view-body">
       <div class="settings-body">
         <div class="settings-card">
+          <div class="settings-card-title">LIVE RUNTIME CONTROLS</div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-label">PowerShell Execution</div>
+              <div class="toggle-sub">ALLOW_SHELL</div>
+            </div>
+            <button class="toggle-pill" id="cfg-ALLOW_SHELL" onclick="toggleRuntimeFlag('ALLOW_SHELL')">OFF</button>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-label">Mouse Automation</div>
+              <div class="toggle-sub">ALLOW_MOUSE</div>
+            </div>
+            <button class="toggle-pill" id="cfg-ALLOW_MOUSE" onclick="toggleRuntimeFlag('ALLOW_MOUSE')">ON</button>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-label">Auto-Unmute Audio</div>
+              <div class="toggle-sub">AUTO_UNMUTE</div>
+            </div>
+            <button class="toggle-pill" id="cfg-AUTO_UNMUTE" onclick="toggleRuntimeFlag('AUTO_UNMUTE')">OFF</button>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="settings-card-title">TIMERS &amp; ROUTINES</div>
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <input type="text" id="quick-timer-label" class="tools-search" style="flex:1; padding:5px 8px; font-size:11px;" placeholder="Timer label (e.g. Break)">
+            <button class="mini-btn" onclick="hudAddTimer(5)">+5m</button>
+            <button class="mini-btn" onclick="hudAddTimer(15)">+15m</button>
+          </div>
+          <div class="hud-list" id="hud-timers-list">
+            <div style="font-size:11px; color:var(--text-muted);">No active timers.</div>
+          </div>
+          <div class="hud-list" id="hud-routines-list">
+            <div style="font-size:11px; color:var(--text-muted);">No saved routines yet.</div>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="settings-card-title">PERSISTENT MEMORY</div>
+          <div class="hud-list" id="hud-memory-list">
+            <div style="font-size:11px; color:var(--text-muted);">No remembered facts yet.</div>
+          </div>
+        </div>
+
+        <div class="settings-card">
           <div class="settings-card-title">COLOR SPECTRUM THEME</div>
           <p style="font-size: 11px; color: var(--text-muted);">
             Choose from six tactical glass themes. The glowing golden core remains locked to its signature incandescent amber.
@@ -1076,24 +1155,11 @@
           <table class="audit-table" style="font-size: 10.5px;">
             <tr><td><kbd>Ctrl+Alt+R</kbd></td><td>Toggle voice wake / listen</td></tr>
             <tr><td><kbd>Ctrl+K</kbd></td><td>Focus text command terminal</td></tr>
-            <tr><td><kbd>1</kbd></td><td>Switch to Core / Voice view</td></tr>
-            <tr><td><kbd>2</kbd></td><td>Open 231 Tools Catalog</td></tr>
-            <tr><td><kbd>3</kbd></td><td>Open Web Studio</td></tr>
-            <tr><td><kbd>4</kbd></td><td>Open Audit Log</td></tr>
-            <tr><td><kbd>5</kbd></td><td>Open Settings</td></tr>
+            <tr><td><kbd>↑ / ↓</kbd></td><td>Browse command history</td></tr>
+            <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Switch Cockpit views</td></tr>
             <tr><td><kbd>Esc</kbd></td><td>Close overlay / return to Core</td></tr>
             <tr><td><kbd>Ctrl+Q</kbd></td><td>Quit REO application</td></tr>
           </table>
-        </div>
-
-        <div class="settings-card">
-          <div class="settings-card-title">UNIFIED ARCHITECTURE STATUS</div>
-          <p style="font-size: 11px; color: var(--text-muted);">
-            • <b>Reo Engine:</b> Real-time voice loop, 60 FPS golden core reactor, bespoke web builders.<br>
-            • <b>Reo System Matrix:</b> 231 Pydantic async modules, system diagnostics, multi-view cockpit.<br>
-            • <b>Local Output Workspace:</b> <code style="color:var(--sky-secondary);">Desktop/reo-work</code><br>
-            • <b>Execution Pipeline:</b> Synchronous thread bridge + pywebview COM thread safe.
-          </p>
         </div>
       </div>
     </div>
@@ -1298,11 +1364,17 @@ function draw(id, rows) {
   });
 }
 
+const cmdHistory = [];
+let cmdHistoryIdx = -1;
+
 function submitCommand(e) {
   if (e) e.preventDefault();
   const input = document.getElementById("cmd-input");
   const text = (input.value || "").trim();
   if (!text) return;
+  cmdHistory.unshift(text);
+  if (cmdHistory.length > 40) cmdHistory.pop();
+  cmdHistoryIdx = -1;
   input.value = "";
   if (window.pywebview && pywebview.api && pywebview.api.send_command) {
     pywebview.api.send_command(text);
@@ -1311,6 +1383,25 @@ function submitCommand(e) {
 
 // Action chip triggers
 document.addEventListener("DOMContentLoaded", () => {
+  const cmdInput = document.getElementById("cmd-input");
+  if (cmdInput) {
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp" && cmdHistory.length > 0) {
+        e.preventDefault();
+        cmdHistoryIdx = Math.min(cmdHistory.length - 1, cmdHistoryIdx + 1);
+        cmdInput.value = cmdHistory[cmdHistoryIdx];
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (cmdHistoryIdx > 0) {
+          cmdHistoryIdx--;
+          cmdInput.value = cmdHistory[cmdHistoryIdx];
+        } else {
+          cmdHistoryIdx = -1;
+          cmdInput.value = "";
+        }
+      }
+    });
+  }
   document.querySelectorAll(".chip").forEach(chip => {
     chip.addEventListener("click", () => {
       const cmd = chip.getAttribute("data-cmd");
@@ -1383,7 +1474,103 @@ function switchView(viewName) {
     loadSites();
   } else if (viewName === "audit") {
     loadAuditLog();
+  } else if (viewName === "settings") {
+    loadSettingsState();
   }
+}
+
+let liveCfgState = {};
+
+async function loadSettingsState() {
+  if (!(window.pywebview && pywebview.api && pywebview.api.get_hud_state)) return;
+  try {
+    const st = await pywebview.api.get_hud_state();
+    liveCfgState = st.config || {};
+    for (const k of ["ALLOW_SHELL", "ALLOW_MOUSE", "AUTO_UNMUTE"]) {
+      const btn = document.getElementById("cfg-" + k);
+      if (!btn) continue;
+      const on = Boolean(liveCfgState[k]);
+      btn.textContent = on ? "ON" : "OFF";
+      btn.classList.toggle("on", on);
+    }
+
+    const tList = document.getElementById("hud-timers-list");
+    if (tList) {
+      const timers = st.timers || [];
+      tList.innerHTML = timers.length
+        ? timers.map(t => `<div class="hud-list-item"><span>⏰ ${escapeHtml(t.label)} (${escapeHtml(t.remaining)})</span><button class="mini-btn" data-tid="${escapeHtml(t.id)}">✕</button></div>`).join("")
+        : `<div style="font-size:11px; color:var(--text-muted);">No active timers.</div>`;
+      tList.querySelectorAll("button[data-tid]").forEach(b => {
+        b.onclick = () => hudCancelTimer(b.dataset.tid);
+      });
+    }
+
+    const rList = document.getElementById("hud-routines-list");
+    if (rList) {
+      const routines = st.routines || [];
+      rList.innerHTML = routines.length
+        ? routines.map(r => `<div class="hud-list-item"><span>⚡ <b>${escapeHtml(r.name)}</b> (${r.steps.length})</span><div style="display:flex;gap:4px;"><button class="mini-btn" data-run="${escapeHtml(r.name)}">RUN</button><button class="mini-btn" data-del="${escapeHtml(r.name)}">✕</button></div></div>`).join("")
+        : `<div style="font-size:11px; color:var(--text-muted);">Say "save routine morning mode" or use manage_workflow.</div>`;
+      rList.querySelectorAll("button[data-run]").forEach(b => {
+        b.onclick = () => hudRunRoutine(b.dataset.run);
+      });
+      rList.querySelectorAll("button[data-del]").forEach(b => {
+        b.onclick = () => hudDeleteRoutine(b.dataset.del);
+      });
+    }
+
+    const mList = document.getElementById("hud-memory-list");
+    if (mList) {
+      const facts = st.memory || [];
+      mList.innerHTML = facts.length
+        ? facts.map(f => `<div class="hud-list-item"><span>${escapeHtml(f)}</span><button class="mini-btn" data-fact="${escapeHtml(f)}">✕</button></div>`).join("")
+        : `<div style="font-size:11px; color:var(--text-muted);">No remembered facts yet.</div>`;
+      mList.querySelectorAll("button[data-fact]").forEach(b => {
+        b.onclick = () => hudDeleteMemory(b.dataset.fact);
+      });
+    }
+  } catch (e) {
+    console.error("Failed to load settings state:", e);
+  }
+}
+
+async function toggleRuntimeFlag(key) {
+  if (!(window.pywebview && pywebview.api && pywebview.api.set_runtime_config)) return;
+  await pywebview.api.set_runtime_config(key, !liveCfgState[key]);
+  loadSettingsState();
+}
+
+async function hudAddTimer(mins) {
+  if (!(window.pywebview && pywebview.api && pywebview.api.add_timer)) return;
+  const el = document.getElementById("quick-timer-label");
+  const label = (el && el.value.trim()) || "Timer";
+  await pywebview.api.add_timer(mins, label);
+  if (el) el.value = "";
+  loadSettingsState();
+}
+
+async function hudCancelTimer(id) {
+  if (!(window.pywebview && pywebview.api && pywebview.api.cancel_timer)) return;
+  await pywebview.api.cancel_timer(id);
+  loadSettingsState();
+}
+
+async function hudRunRoutine(name) {
+  if (!(window.pywebview && pywebview.api && pywebview.api.run_routine)) return;
+  const res = await pywebview.api.run_routine(name);
+  window.reo.line("note", res);
+}
+
+async function hudDeleteRoutine(name) {
+  if (!(window.pywebview && pywebview.api && pywebview.api.delete_routine)) return;
+  await pywebview.api.delete_routine(name);
+  loadSettingsState();
+}
+
+async function hudDeleteMemory(fact) {
+  if (!(window.pywebview && pywebview.api && pywebview.api.delete_memory)) return;
+  await pywebview.api.delete_memory(fact);
+  loadSettingsState();
 }
 
 // ---- TOOLS CATALOG ENGINE ----

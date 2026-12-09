@@ -550,6 +550,72 @@ def find_on_screen(text: str = "", window: str = "") -> str:
     return vision_engine.find_on_screen(text=asked_for(text), window=asked_for(window))
 
 
+def click_on(
+    text: str = "",
+    window: str = "",
+    button: str = "left",
+    double: bool = False,
+) -> str:
+    """Locate visible text or a UI button on screen and click its center directly."""
+    from . import vision_engine
+
+    query = asked_for(text).strip()
+    if not query:
+        return "Provide the text or button name to click."
+    win = asked_for(window).strip()
+    if win:
+        open_app(win)
+    matches, note = vision_engine.locate_on_screen(text=query, window=win)
+    if not matches:
+        return f"Could not find '{query}' on screen{note}."
+    hit = matches[0]
+    res = pointer.click(int(hit["x"]), int(hit["y"]), button=button, double=bool(double))
+    return f"{res} ({hit['label']} via {hit['source']})"
+
+
+def manage_workflow(
+    action: str = "list_timers",
+    name: str = "",
+    minutes: float = 0.0,
+    seconds: float = 0.0,
+    label: str = "",
+    steps: list | str = None,
+) -> str:
+    """Create, run, or list timers, reminders, and multi-step desktop routines."""
+    from . import workflows
+
+    act = asked_for(action, "list_timers").strip().lower()
+    if act in ("set_timer", "timer", "remind", "reminder"):
+        total_secs = (float(minutes or 0) * 60.0) + float(seconds or 0)
+        if total_secs <= 0:
+            return "Specify a positive duration in minutes or seconds."
+        item = workflows.scheduler.set_timer(total_secs, label=asked_for(label) or asked_for(name))
+        return f"Set '{item['label']}' for {workflows._format_duration(item['seconds'])} (id {item['id']})."
+    if act in ("list_timers", "timers"):
+        active = workflows.scheduler.list_timers()
+        if not active:
+            return "No active timers."
+        return "\n".join(f"- {t['label']} ({t['remaining']} left, id {t['id']})" for t in active)
+    if act in ("cancel_timer", "cancel"):
+        return workflows.scheduler.cancel_timer(asked_for(label) or asked_for(name))
+    if act in ("save_routine", "create_routine"):
+        if isinstance(steps, str):
+            step_list = [s.strip() for s in re.split(r"[\n;]+", steps) if s.strip()]
+        else:
+            step_list = list(steps or [])
+        return workflows.scheduler.save_routine(asked_for(name), step_list)
+    if act in ("run_routine", "run"):
+        return workflows.scheduler.run_routine(asked_for(name))
+    if act in ("list_routines", "routines"):
+        all_r = workflows.scheduler.list_routines()
+        if not all_r:
+            return "No saved routines yet."
+        return "\n".join(f"- {r['name']}: {', '.join(r['steps'])}" for r in all_r)
+    if act in ("delete_routine", "delete"):
+        return workflows.scheduler.delete_routine(asked_for(name))
+    return f"Unknown workflow action '{act}'."
+
+
 def analyze_image(path: str = "", question: str = "Describe what is in this image.") -> str:
     """Inspect an image file in the workspace or at a path using Vision AI and OCR."""
     from . import vision_engine
@@ -679,8 +745,10 @@ FUNCTIONS = {
     "take_screenshot": take_screenshot,
     "see_screen": see_screen,
     "find_on_screen": find_on_screen,
+    "click_on": click_on,
     "analyze_image": analyze_image,
     "extract_document": extract_document,
+    "manage_workflow": manage_workflow,
 }
 
 EVERY_TOOL = [
@@ -1073,6 +1141,36 @@ EVERY_TOOL = [
         },
     },
     {
+        "name": "click_on",
+        "description": "Find visible text or a UI button on screen via Visual Engine and click it in one step.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "Visible text or button label to click"},
+                "window": {"type": "string", "description": "Optional window title substring"},
+                "button": {"type": "string", "description": "left or right"},
+                "double": {"type": "boolean", "description": "True to double-click"},
+            },
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "manage_workflow",
+        "description": "Manage timers, reminders, and saved multi-step routines (set_timer, list_timers, cancel_timer, save_routine, run_routine, list_routines, delete_routine).",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string"},
+                "name": {"type": "string"},
+                "minutes": {"type": "number"},
+                "seconds": {"type": "number"},
+                "label": {"type": "string"},
+                "steps": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "analyze_image",
         "description": "Analyze a local image file (PNG, JPG, WEBP) in workspace or at a path using Vision AI and OCR.",
         "input_schema": {
@@ -1107,6 +1205,7 @@ NEEDS = {
     "run_command": "ALLOW_SHELL",
     "move_cursor": "ALLOW_MOUSE",
     "click_mouse": "ALLOW_MOUSE",
+    "click_on": "ALLOW_MOUSE",
     "scroll_mouse": "ALLOW_MOUSE",
     "cursor_position": "ALLOW_MOUSE",
 }
@@ -1118,6 +1217,12 @@ def allowed(spec) -> bool:
 
 
 TOOLS = [spec for spec in EVERY_TOOL if allowed(spec)]
+
+
+def refresh_tools() -> list[dict]:
+    """Recompute active TOOLS in place after a runtime config flag change."""
+    TOOLS[:] = [spec for spec in EVERY_TOOL if allowed(spec)]
+    return TOOLS
 
 
 # Tools that only look things up. Several of these in one reply can run at

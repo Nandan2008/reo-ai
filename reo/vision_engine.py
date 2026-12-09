@@ -605,11 +605,11 @@ def see_screen(
     return "\n\n".join(sections)
 
 
-def find_on_screen(text: str = "", window: str = "") -> str:
-    """Locate visible text or UI element coordinates (x, y) on screen for clicking."""
+def locate_on_screen(text: str = "", window: str = "") -> tuple[list[dict[str, Any]], str]:
+    """Return deduplicated coordinate matches for visible text or UI controls, plus any error note."""
     query = (text or "").strip()
     if not query:
-        return "Provide the text or button name to locate on screen."
+        return [], "empty query"
     q_low = query.lower()
 
     matches: list[dict[str, Any]] = []
@@ -655,15 +655,24 @@ def find_on_screen(text: str = "", window: str = "") -> str:
                         "y": avg_y,
                     })
 
-    if not matches:
-        note = f" ({meta.get('error')})" if not png_bytes and meta.get("error") else ""
-        return f"Could not find '{query}' on screen{note}."
-
-    # Deduplicate near-identical coordinates
     unique: list[dict[str, Any]] = []
     for m in matches:
         if not any(abs(u["x"] - m["x"]) < 15 and abs(u["y"] - m["y"]) < 15 for u in unique):
             unique.append(m)
+
+    err = f" ({meta.get('error')})" if not unique and not png_bytes and meta.get("error") else ""
+    return unique, err
+
+
+def find_on_screen(text: str = "", window: str = "") -> str:
+    """Locate visible text or UI element coordinates (x, y) on screen for clicking."""
+    query = (text or "").strip()
+    if not query:
+        return "Provide the text or button name to locate on screen."
+
+    unique, note = locate_on_screen(text=query, window=window)
+    if not unique:
+        return f"Could not find '{query}' on screen{note}."
 
     lines = [f"Found {len(unique)} match(es) for '{query}':"]
     for u in unique[:10]:

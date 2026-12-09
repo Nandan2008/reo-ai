@@ -11,7 +11,7 @@ from . import config, providers
 from .memory import memory
 from .reply import tighten
 from .stats import session
-from .tools import READ_ONLY, TOOLS, run_tool
+from .tools import READ_ONLY, TOOLS, refresh_tools as _refresh_tool_list, run_tool
 
 SYSTEM = (
     # Every word here is resent on every request, and the free tier allows
@@ -39,7 +39,8 @@ SYSTEM = (
     "You have an active Visual Engine (see_screen, find_on_screen, analyze_image). When asked what is on the screen, to read visible text or errors, or to inspect a window or image, call see_screen or analyze_image. "
     "To play or search for a video (like 'open youtube and search X and click the first video'), "
     "ALWAYS call play_youtube with the query and position (default 1); never try to type into YouTube or click manually. "
-    "When asked to click an on-screen button or text, call find_on_screen (or see_screen) first to get real coordinates; never guess coordinates to click. "
+    "When asked to click an on-screen button or text, use click_on (or find_on_screen first); never guess coordinates to click. "
+    "Use manage_workflow for timers, reminders, and multi-step routines. "
     "Search when an answer could have changed, never putting a remembered year in "
     "the query, and read_page a result when the snippets fall short. Use look_up "
     "for facts that do not change. "
@@ -67,6 +68,18 @@ OPENAI_TOOLS = [
      "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
     for t in TOOLS
 ]
+
+
+def refresh_tools() -> None:
+    """Sync KNOWN_TOOLS and OPENAI_TOOLS with current runtime config flags."""
+    active = _refresh_tool_list()
+    KNOWN_TOOLS.clear()
+    KNOWN_TOOLS.update(t["name"] for t in active)
+    OPENAI_TOOLS[:] = [
+        {"type": "function",
+         "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+        for t in active
+    ]
 
 
 # A tool argument longer than this is not kept in the history.

@@ -477,6 +477,52 @@ def _copy_clipboard(match):
         return f"Could not copy to clipboard: {e}"
 
 
+def _set_timer(match):
+    from . import workflows
+
+    g = match.groupdict()
+    qty = float(g["n"])
+    unit = g["unit"].lower()
+    mult = 3600.0 if unit.startswith("hour") or unit == "hr" else (60.0 if unit.startswith("min") else 1.0)
+    label = (g.get("label") or "").strip()
+    item = workflows.scheduler.set_timer(qty * mult, label=label)
+    shown = workflows._format_duration(item["seconds"])
+    if item["label"] != "Timer":
+        return f"I will remind you to {item['label']} in {shown}."
+    return f"Timer set for {shown}."
+
+
+def _list_timers(_):
+    from . import workflows
+
+    active = workflows.scheduler.list_timers()
+    if not active:
+        return "You have no active timers."
+    parts = [f"{t['label']} with {t['remaining']} left" for t in active[:5]]
+    return "Active timers: " + ", ".join(parts) + "."
+
+
+def _cancel_timer(match):
+    from . import workflows
+
+    return workflows.scheduler.cancel_timer((match.groupdict().get("query") or "").strip())
+
+
+def _run_routine(match):
+    from . import workflows
+
+    return workflows.scheduler.run_routine((match.groupdict().get("name") or "").strip())
+
+
+def _list_routines(_):
+    from . import workflows
+
+    all_r = workflows.scheduler.list_routines()
+    if not all_r:
+        return "No routines saved yet."
+    return "Saved routines: " + ", ".join(r["name"] for r in all_r[:8]) + "."
+
+
 def _build_site_fastpath(match):
     found = match.groupdict()
     what = (found.get("what") or "").strip()
@@ -544,6 +590,13 @@ DOES = [
      r"(?: to| with|:)?(?:\s+(?P<prompt>.+))?", _prompt_ag),
     (r"(?:whats|what is|read)(?: on)?(?: my)? clipboard", _read_clipboard),
     (r"copy (?P<text>.+?) to(?: my)? clipboard", _copy_clipboard),
+    (r"(?:set|start)(?: a)?(?: timer)?(?: for)? (?P<n>\d+(?:\.\d+)?)\s+(?P<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?)(?:\s+(?:timer|alarm))?(?:\s+(?:called|named|for|to)\s+(?P<label>.+))?", _set_timer),
+    (r"(?:set|start)(?: a)? (?P<n>\d+(?:\.\d+)?)[- ](?P<unit>second|minute|hour) timer(?:\s+(?:called|named|for|to)\s+(?P<label>.+))?", _set_timer),
+    (r"remind me in (?P<n>\d+(?:\.\d+)?)\s+(?P<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?) to (?P<label>.+)", _set_timer),
+    (r"(?:what|which|list|show|check)(?: are)?(?: my)?(?: active)? timers(?: are running)?", _list_timers),
+    (r"cancel(?: the| my| all)? timers?(?:\s+(?P<query>.+))?", _cancel_timer),
+    (r"(?:run|start|trigger)(?: my| the)? routine (?P<name>.+)", _run_routine),
+    (r"(?:list|show|what are)(?: my)?(?: saved)? routines", _list_routines),
     # the laptop's own controls
     (r"(turn|put|make) (it|this|that|the volume|the sound) (?P<way>up|down)"
      r"( a bit| a little| slightly)?( by (?P<by>\d+)( notches| steps| percent)?)?",
