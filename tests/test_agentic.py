@@ -1,8 +1,10 @@
 """Unit tests for Reo's Agentic AI runtime, reflection/loop-breaker, background goals, and HUD."""
 import json
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -27,12 +29,14 @@ def _fake_resp(content="", tool_calls=None, finish="stop"):
 
 class AgentRuntimeAndBrainTests(unittest.TestCase):
     def setUp(self):
-        self.rt = agent.AgentRuntime()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.rt = agent.AgentRuntime(path=Path(self.tmp.name) / "goals.json")
         self.patcher = mock.patch.object(agent, "runtime", self.rt)
         self.patcher.start()
 
     def tearDown(self):
         self.patcher.stop()
+        self.tmp.cleanup()
 
     def test_plan_and_step_auto_advance(self):
         msg = self.rt.set_plan("Ship feature", ["Inspect code", "Run tests", "Verify"])
@@ -105,6 +109,17 @@ class AgentRuntimeAndBrainTests(unittest.TestCase):
         poll_data = b.poll()
         self.assertIn("agent", poll_data)
         self.assertEqual(poll_data["agent"]["objective"], "summarize project")
+
+    def test_goal_history_persists_and_recovers_interrupted(self):
+        g_path = Path(self.tmp.name) / "persist.json"
+        g_path.write_text(json.dumps([
+            {"id": "stale1", "objective": "Long job", "status": "running", "result": ""},
+            {"id": "ok1", "objective": "Done job", "status": "completed", "result": "All clear"},
+        ]), encoding="utf-8")
+        rt2 = agent.AgentRuntime(path=g_path)
+        goals = {g["id"]: g for g in rt2.list_goals()}
+        self.assertEqual(goals["stale1"]["status"], "interrupted")
+        self.assertEqual(goals["ok1"]["status"], "completed")
 
 
 if __name__ == "__main__":

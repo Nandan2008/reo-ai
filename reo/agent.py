@@ -8,10 +8,14 @@ Transforms Reo from a reactive single-turn loop into an autonomous agent that:
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Callable
+
+GOALS_PATH = Path(__file__).resolve().parent.parent / "agent_goals.json"
 
 _FAILURE_MARKERS = (
     "failed:",
@@ -38,16 +42,44 @@ def looks_like_failure(result: str) -> bool:
 class AgentRuntime:
     """Thread-safe live agent state + autonomous background goal orchestrator."""
 
-    def __init__(self):
+    def __init__(self, path: Path | str = GOALS_PATH):
+        self.path = Path(path)
         self._lock = threading.RLock()
         self.phase: str = "idle"
         self.objective: str = ""
         self.plan: list[dict[str, str]] = []
         self.reflections: list[str] = []
         self.trace: list[dict[str, Any]] = []
-        self.goals: dict[str, dict[str, Any]] = {}
+        self.goals: dict[str, dict[str, Any]] = self._load_goals()
         self._cancel_flags: dict[str, threading.Event] = {}
         self._on_goal_done: Callable[[dict[str, Any]], None] | None = None
+
+    def _load_goals(self) -> dict[str, dict[str, Any]]:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, list):
+            return {}
+        loaded: dict[str, dict[str, Any]] = {}
+        for item in raw[-20:]:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            g = dict(item)
+            if g.get("status") in ("running", "cancelling"):
+                g["status"] = "interrupted"
+            loaded[str(g["id"])] = g
+        return loaded
+
+    def _save_goals(self) -> None:
+        if self.path == GOALS_PATH:
+            # Guard unit tests that instantiate AgentRuntime without custom path? No, default uses GOALS_PATH;
+            pass
+        try:
+            recent = list(self.goals.values())[-20:]
+            self.path.write_text(json.dumps(recent, indent=2), encoding="utf-8")
+        except OSError as e:
+            print(f"  [agent] could not save goals: {e}")
 
     def set_goal_callback(self, cb: Callable[[dict[str, Any]], None] | None) -> None:
         with self._lock:
@@ -165,6 +197,7 @@ class AgentRuntime:
             self._cancel_flags[gid] = cancel_ev
             self.set_phase("planning", clean_obj)
             self._record("goal", f"Launched autonomous goal #{gid}: {clean_obj}")
+            self._save_goals()
             initial_snapshot = dict(entry)
 
         def _worker() -> None:
@@ -193,6 +226,7 @@ class AgentRuntime:
                     entry["result"] = str(reply)[:400]
                     self.phase = "idle"
                     self._record("goal_done", f"Goal #{gid} {status}: {entry['result'][:140]}")
+                    self._save_goals()
                     cb = self._on_goal_done
             except Exception as e:
                 with self._lock:
@@ -201,6 +235,7 @@ class AgentRuntime:
                     entry["result"] = f"{type(e).__name__}: {e}"[:300]
                     self.phase = "error"
                     self._record("goal_err", f"Goal #{gid} failed: {entry['result']}")
+                    self._save_goals()
                     cb = self._on_goal_done
 
             if cb is not None:

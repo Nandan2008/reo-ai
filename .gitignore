@@ -5,6 +5,7 @@ diagnose.wav
 reo.log
 memory.json
 workflows.json
+agent_goals.json
 chats.jsonl
 voiceprint.json
 data/

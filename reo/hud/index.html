@@ -836,7 +836,7 @@
         <span class="nav-dot"></span>CORE
       </button>
       <button class="nav-tab" data-view="agent" onclick="switchView('agent')">
-        <span class="nav-icon">◈</span>AGENT
+        <span class="nav-icon">◈</span><span class="nav-count" id="nav-agent-count" hidden>0</span>AGENT
       </button>
       <button class="nav-tab" data-view="tools" onclick="switchView('tools')">
         <span class="nav-count" id="nav-tools-count">231</span>TOOLS
@@ -1554,6 +1554,13 @@ async function hudCancelGoal(id) {
 
 function renderAgentState(st) {
   if (!st || !st.phase) return;
+  const goals = st.goals || [];
+  const runningCount = goals.filter(g => g.status === "running").length;
+  const navAgent = document.getElementById("nav-agent-count");
+  if (navAgent) {
+    navAgent.hidden = runningCount === 0;
+    navAgent.textContent = String(runningCount);
+  }
   const banner = document.getElementById("agent-phase-banner");
   if (banner) banner.textContent = `PHASE: ${String(st.phase).toUpperCase()} // AUTONOMOUS PLAN & BACKGROUND EXECUTION`;
   const objEl = document.getElementById("agent-objective-label");
