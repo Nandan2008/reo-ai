@@ -41,6 +41,7 @@ SYSTEM = (
     "ALWAYS call play_youtube with the query and position (default 1); never try to type into YouTube or click manually. "
     "When asked to click an on-screen button or text, use click_on (or find_on_screen first); never guess coordinates to click. "
     "Use manage_workflow for timers, reminders, and multi-step routines. "
+    "For complex multi-step objectives, plan with agent_task(action='plan'/'step') or delegate long tasks via agent_task(action='start_goal'); self-correct if a tool fails instead of repeating it. "
     "Search when an answer could have changed, never putting a remembered year in "
     "the query, and read_page a result when the snippets fall short. Use look_up "
     "for facts that do not change. "
@@ -289,29 +290,27 @@ class Brain:
             raise OutOfAllowance(", ".join(failures), wait)
         raise RuntimeError("Every model key refused: " + ", ".join(failures))
 
-    def think(self, text: str) -> str:
+    def think(
+        self,
+        text: str,
+        max_steps: int | None = None,
+        budget_seconds: float | None = None,
+        cancel_event=None,
+    ) -> str:
+        from . import agent
+
         self.history.append({"role": "user", "content": text})
         spent = 0.0          # seconds the tools have taken between them
+        steps_cap = max(2, int(max_steps if max_steps is not None else TOOL_STEPS))
+        budget_cap = float(budget_seconds if budget_seconds is not None else config.TOOL_BUDGET)
+        failed_calls: dict[tuple[str, str], int] = {}
+        agent.runtime.set_phase("executing", text if len(text) <= 120 else text[:117] + "...")
         try:
-            for step in range(TOOL_STEPS):
+            for step in range(steps_cap):
+                if cancel_event is not None and cancel_event.is_set():
+                    agent.runtime.set_phase("idle")
+                    return "Cancelled autonomous goal as requested."
                 # The tools go on every request, always.
-                #
-                # They are not cheap - 1151 tokens of the 8000 a minute,
-                # measured against the server's own count, 1620 with them
-                # against 469 without - so for a while reo left them out of
-                # the last step and of anything past the tool budget, on the
-                # grounds that it was not allowed to call one anyway.
-                #
-                # That was wrong, and measurably: asked five ordinary
-                # questions with no tools in the request, gpt-oss tried to
-                # call one twice, and groq answers that with 400 "Tool choice
-                # is none, but model called a tool". Which reaches him as
-                # "Something went wrong reaching my brain" - a line that is
-                # in his log from November. A third question came back empty.
-                # With the tools attached, nothing failed.
-                #
-                # The budget is still enforced, by refusing to run them and
-                # saying so, which is the next thing below.
                 resp = self._complete(with_tools=True)
                 msg = resp.choices[0].message
 
@@ -321,14 +320,9 @@ class Brain:
                         # reasoning models can spend max_tokens before saying anything
                         reply = "I ran out of room before I could answer. Ask me again more simply."
                     self.history.append({"role": "assistant", "content": reply})
+                    agent.runtime.set_phase("idle")
                     return reply
 
-                # A call to a tool reo does not have must never reach the
-                # history. Groq validates past tool_calls against the tools
-                # sent with every later request, so one invented name turns
-                # every following question into a 400 - and the retry without
-                # tools is rejected too, because the call is still in there.
-                # That is what "Something went wrong reaching my brain" was.
                 # If the model directly invoked a tool from Reo's 231 extended catalog,
                 # wrap it into call_reo_tool so history remains consistent with OPENAI_TOOLS.
                 try:
@@ -353,6 +347,7 @@ class Brain:
                     spoken = tighten((msg.content or "").strip())
                     if spoken:
                         self.history.append({"role": "assistant", "content": spoken})
+                        agent.runtime.set_phase("idle")
                         return spoken
                     self.history.append({
                         "role": "user",
@@ -380,30 +375,8 @@ class Brain:
                     print(f"  [tool] {tc.function.name}({args})")
                     wanted.append((tc, args))
 
-                # Searches take a second or two each and the model often asks
-                # for several at once. Looking things up can happen at the same
-                # time; pressing keys and moving windows cannot, because the
-                # order is the point. So: all-or-nothing, and only when every
-                # call in the batch is a lookup.
-                # And a ceiling on the lot of them. Every tool has its own
-                # timeout, but nothing added them up, and the model can ask
-                # for round after round: one reply in the log took 18.5s,
-                # which from where he is sitting is reo having died.
-                #
-                # This is how the budget is enforced, now that the tools go
-                # on every request: the model may still ask, and is simply
-                # told no. The calls get an answer each - the history has to
-                # stay paired - it is just an answer that says to stop
-                # fetching and speak.
-                # Running out of steps is the same situation as running out of
-                # budget, and it used to end in "Sorry, that took too many
-                # steps." - which is in his log three times, for "Claude
-                # app.", "So open it for me." and "Max level in this browser
-                # on the video I am playing". Giving him nothing after ten
-                # round trips is the worst of both. One step is held back so
-                # there is always a turn left in which to say something.
-                last_chance = step >= TOOL_STEPS - 2
-                if spent > config.TOOL_BUDGET or last_chance:
+                last_chance = step >= steps_cap - 2
+                if spent > budget_cap or last_chance:
                     why = ("that is ten rounds of tools" if last_chance
                            else f"{spent:.0f}s of tools is enough")
                     print(f"  [brain] {why}; answering with what it has")
@@ -411,15 +384,50 @@ class Brain:
                                "with what you already have." for _ in wanted]
                 else:
                     began = time.time()
-                    together = len(wanted) > 1 and all(
-                        tc.function.name in READ_ONLY for tc, _ in wanted)
-                    if together:
-                        with ThreadPoolExecutor(max_workers=len(wanted)) as pool:
-                            results = list(pool.map(
-                                lambda job: run_tool(job[0].function.name, job[1]), wanted))
+                    # Block repeating an identical failing call so the agent pivots instead of looping
+                    signatures = [
+                        (tc.function.name, json.dumps(args or {}, sort_keys=True, default=str))
+                        for tc, args in wanted
+                    ]
+                    blocked = {i for i, sig in enumerate(signatures) if failed_calls.get(sig, 0) >= 1}
+                    if blocked:
+                        results = []
+                        for idx_w, (tc, args) in enumerate(wanted):
+                            if idx_w in blocked:
+                                agent.runtime.record_reflection(f"Blocked duplicate failed call: {tc.function.name}")
+                                results.append(
+                                    f"Tool {tc.function.name} already failed with those exact arguments. "
+                                    "Reflect and choose a different tool/parameters, or answer plainly."
+                                )
+                            else:
+                                results.append(run_tool(tc.function.name, args))
                     else:
-                        results = [run_tool(tc.function.name, args) for tc, args in wanted]
+                        together = len(wanted) > 1 and all(
+                            tc.function.name in READ_ONLY for tc, _ in wanted)
+                        if together:
+                            with ThreadPoolExecutor(max_workers=len(wanted)) as pool:
+                                results = list(pool.map(
+                                    lambda job: run_tool(job[0].function.name, job[1]), wanted))
+                        else:
+                            results = [run_tool(tc.function.name, args) for tc, args in wanted]
                     spent += time.time() - began
+
+                    annotated = []
+                    for (tc, args), sig, raw_res in zip(wanted, signatures, results):
+                        failed = agent.looks_like_failure(raw_res)
+                        agent.runtime.record_tool(tc.function.name, args, ok=not failed, summary=raw_res)
+                        if failed:
+                            failed_calls[sig] = failed_calls.get(sig, 0) + 1
+                            agent.runtime.set_phase("reflecting")
+                            agent.runtime.record_reflection(f"{tc.function.name} reported: {str(raw_res)[:140]}")
+                            annotated.append(
+                                f"{raw_res}\n[Agent Reflect: inspect why {tc.function.name} failed "
+                                "(try see_screen/list_windows/alternative tool) instead of repeating it.]"
+                            )
+                        else:
+                            failed_calls.pop(sig, None)
+                            annotated.append(raw_res)
+                    results = annotated
 
                 for (tc, _), result in zip(wanted, results):
                     self.history.append({
@@ -427,8 +435,10 @@ class Brain:
                         "tool_call_id": tc.id,
                         "content": result,
                     })
+            agent.runtime.set_phase("idle")
             return "Sorry, that took too many steps."
         except Exception:
+            agent.runtime.set_phase("error")
             # Drop the unfinished turn so a bad response doesn't poison later requests
             while self.history and self.history[-1]["role"] != "user":
                 self.history.pop()

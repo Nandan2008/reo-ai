@@ -514,6 +514,36 @@ def _run_routine(match):
     return workflows.scheduler.run_routine((match.groupdict().get("name") or "").strip())
 
 
+def _agent_status(_):
+    from . import agent
+
+    snap = agent.runtime.snapshot()
+    running = [g for g in snap["goals"] if g["status"] == "running"]
+    if running:
+        desc = ", ".join(f"{g['objective']} (id {g['id']})" for g in running[:3])
+        return f"Working in the background on: {desc}."
+    if snap["plan"]:
+        done_n = sum(1 for s in snap["plan"] if s["status"] == "done")
+        return f"Current phase is {snap['phase']} with {done_n} of {len(snap['plan'])} plan steps done."
+    return f"Agent is {snap['phase']} with no background goals running."
+
+
+def _agent_cancel(match):
+    from . import agent
+
+    return agent.runtime.cancel_goal((match.groupdict().get("goal_id") or "").strip())
+
+
+def _agent_start_goal(match):
+    from . import agent
+
+    obj = (match.groupdict().get("objective") or "").strip()
+    if not obj:
+        return None
+    item = agent.runtime.start_goal(obj)
+    return f"[happy] Launched autonomous agent goal {item['id']}: {item['objective']}. I'll notify you once it finishes."
+
+
 def _list_routines(_):
     from . import workflows
 
@@ -597,6 +627,9 @@ DOES = [
     (r"cancel(?: the| my| all)? timers?(?:\s+(?P<query>.+))?", _cancel_timer),
     (r"(?:run|start|trigger)(?: my| the)? routine (?P<name>.+)", _run_routine),
     (r"(?:list|show|what are)(?: my)?(?: saved)? routines", _list_routines),
+    (r"(?:(?:whats|what is)(?: the)? )?agent status|what are you working on", _agent_status),
+    (r"(?:stop|cancel|abort)(?: the| all)? agent(?: goal| goals| task| tasks)?(?:\s+(?P<goal_id>.+))?", _agent_cancel),
+    (r"(?:start|launch|run)(?: an?)?(?: autonomous| background)? (?:agent )?goal(?: to| for)? (?P<objective>.+)", _agent_start_goal),
     # the laptop's own controls
     (r"(turn|put|make) (it|this|that|the volume|the sound) (?P<way>up|down)"
      r"( a bit| a little| slightly)?( by (?P<by>\d+)( notches| steps| percent)?)?",

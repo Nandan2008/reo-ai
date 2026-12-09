@@ -538,7 +538,7 @@ def main():
 
 
 def _loop(listener, brain, waker, toggle, combination, ui):
-    from . import workflows
+    from . import agent, workflows
 
     def _on_timer(item: dict) -> None:
         label = item.get("label") or "Timer"
@@ -551,6 +551,19 @@ def _loop(listener, brain, waker, toggle, combination, ui):
         except Exception:
             pass
 
+    def _on_goal_done(goal: dict) -> None:
+        status = goal.get("status", "completed")
+        summary = goal.get("result") or goal.get("objective", "")
+        workflows._notify_windows(f"Reo Agent Goal #{goal.get('id')} {status}", summary)
+        if ui:
+            ui.line("note", f"🤖 Goal #{goal.get('id')} {status}: {summary}")
+        if status == "completed" and summary:
+            try:
+                speak(summary, ui)
+            except Exception:
+                pass
+
+    agent.runtime.set_goal_callback(_on_goal_done)
     workflows.scheduler.start(on_trigger=_on_timer)
     speak("Reo online.", ui)
     why = "the window was closed"

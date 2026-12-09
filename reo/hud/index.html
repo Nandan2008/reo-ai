@@ -835,6 +835,9 @@
       <button class="nav-tab active" data-view="core" onclick="switchView('core')">
         <span class="nav-dot"></span>CORE
       </button>
+      <button class="nav-tab" data-view="agent" onclick="switchView('agent')">
+        <span class="nav-icon">◈</span>AGENT
+      </button>
       <button class="nav-tab" data-view="tools" onclick="switchView('tools')">
         <span class="nav-count" id="nav-tools-count">231</span>TOOLS
       </button>
@@ -1076,6 +1079,46 @@
   </div>
 
   <!-- ========================================================================= -->
+  <!-- OVERLAY VIEW: AGENTIC MISSION CONTROL                                     -->
+  <!-- ========================================================================= -->
+  <div id="view-agent" class="overlay-view">
+    <div class="view-header">
+      <div class="view-title-group">
+        <div class="view-title">AGENTIC MISSION CONTROL</div>
+        <div class="view-subtitle" id="agent-phase-banner">PHASE: IDLE // AUTONOMOUS PLAN &amp; BACKGROUND EXECUTION</div>
+      </div>
+      <button class="view-close-btn" onclick="switchView('core')">✕ CLOSE (ESC)</button>
+    </div>
+    <div class="view-body" style="flex-direction:column; padding:18px 22px; gap:14px; overflow-y:auto;">
+      <form onsubmit="launchAgentGoal(event)" style="display:flex; gap:10px; align-items:center;">
+        <input type="text" id="agent-goal-input" class="tools-search" style="flex:1; padding:9px 12px; font-size:12px;" placeholder="Assign an autonomous multi-step goal (e.g. Inspect my workspace, run checks, and write a summary report)...">
+        <button type="submit" class="run-tool-btn" style="padding:9px 16px;">⚡ LAUNCH GOAL</button>
+      </form>
+      <div class="settings-body" style="padding:0; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));">
+        <div class="settings-card">
+          <div class="settings-card-title">ACTIVE EXECUTION PLAN</div>
+          <div id="agent-objective-label" style="font-size:11px; color:var(--sky-secondary);">No active objective.</div>
+          <div class="hud-list" id="agent-plan-list" style="max-height:240px;">
+            <div style="font-size:11px; color:var(--text-muted);">Plan steps appear automatically during complex multi-step tasks.</div>
+          </div>
+        </div>
+        <div class="settings-card">
+          <div class="settings-card-title">AUTONOMOUS BACKGROUND GOALS</div>
+          <div class="hud-list" id="agent-goals-list" style="max-height:240px;">
+            <div style="font-size:11px; color:var(--text-muted);">No background goals launched yet.</div>
+          </div>
+        </div>
+        <div class="settings-card">
+          <div class="settings-card-title">THOUGHT, REFLECTION &amp; TRACE</div>
+          <div class="hud-list" id="agent-trace-list" style="max-height:240px;">
+            <div style="font-size:11px; color:var(--text-muted);">Waiting for autonomous activity...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
   <!-- OVERLAY VIEW 4: SYSTEM CONFIG & SETTINGS                                  -->
   <!-- ========================================================================= -->
   <div id="view-settings" class="overlay-view">
@@ -1156,7 +1199,7 @@
             <tr><td><kbd>Ctrl+Alt+R</kbd></td><td>Toggle voice wake / listen</td></tr>
             <tr><td><kbd>Ctrl+K</kbd></td><td>Focus text command terminal</td></tr>
             <tr><td><kbd>↑ / ↓</kbd></td><td>Browse command history</td></tr>
-            <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Switch Cockpit views</td></tr>
+            <tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>Switch Cockpit views</td></tr>
             <tr><td><kbd>Esc</kbd></td><td>Close overlay / return to Core</td></tr>
             <tr><td><kbd>Ctrl+Q</kbd></td><td>Quit REO application</td></tr>
           </table>
@@ -1167,7 +1210,7 @@
 
   <!-- Footer Navigation Ticks -->
   <footer>
-    <div><kbd>1</kbd> CORE &nbsp;&nbsp;&nbsp; <kbd>2</kbd> TOOLS &nbsp;&nbsp;&nbsp; <kbd>3</kbd> STUDIO &nbsp;&nbsp;&nbsp; <kbd>4</kbd> AUDIT &nbsp;&nbsp;&nbsp; <kbd>5</kbd> CONFIG &nbsp;&nbsp;&nbsp; <kbd>CTRL+K</kbd> PROMPT &nbsp;&nbsp;&nbsp; <kbd>ESC</kbd> BACK</div>
+    <div><kbd>1</kbd> CORE &nbsp;&nbsp;&nbsp; <kbd>2</kbd> TOOLS &nbsp;&nbsp;&nbsp; <kbd>3</kbd> STUDIO &nbsp;&nbsp;&nbsp; <kbd>4</kbd> AUDIT &nbsp;&nbsp;&nbsp; <kbd>5</kbd> CONFIG &nbsp;&nbsp;&nbsp; <kbd>6</kbd> AGENT &nbsp;&nbsp;&nbsp; <kbd>CTRL+K</kbd> PROMPT &nbsp;&nbsp;&nbsp; <kbd>ESC</kbd> BACK</div>
     <div>AUTONOMOUS OPERATING ASSISTANT</div>
   </footer>
 
@@ -1440,6 +1483,7 @@ document.addEventListener("DOMContentLoaded", () => {
     else if (e.key === "3") switchView("studio");
     else if (e.key === "4") switchView("audit");
     else if (e.key === "5") switchView("settings");
+    else if (e.key === "6") switchView("agent");
     else if (e.key === "Escape") switchView("core");
   });
 });
@@ -1476,6 +1520,71 @@ function switchView(viewName) {
     loadAuditLog();
   } else if (viewName === "settings") {
     loadSettingsState();
+  } else if (viewName === "agent") {
+    loadAgentState();
+  }
+}
+
+async function loadAgentState() {
+  if (!(window.pywebview && pywebview.api && pywebview.api.get_agent_state)) return;
+  try {
+    const st = await pywebview.api.get_agent_state();
+    renderAgentState(st);
+  } catch (e) {}
+}
+
+async function launchAgentGoal(e) {
+  if (e) e.preventDefault();
+  const inp = document.getElementById("agent-goal-input");
+  const goal = (inp && inp.value || "").trim();
+  if (!goal) return;
+  inp.value = "";
+  if (window.pywebview && pywebview.api && pywebview.api.start_agent_goal) {
+    await pywebview.api.start_agent_goal(goal);
+    loadAgentState();
+  }
+}
+
+async function hudCancelGoal(id) {
+  if (window.pywebview && pywebview.api && pywebview.api.cancel_agent_goal) {
+    await pywebview.api.cancel_agent_goal(id);
+    loadAgentState();
+  }
+}
+
+function renderAgentState(st) {
+  if (!st || !st.phase) return;
+  const banner = document.getElementById("agent-phase-banner");
+  if (banner) banner.textContent = `PHASE: ${String(st.phase).toUpperCase()} // AUTONOMOUS PLAN & BACKGROUND EXECUTION`;
+  const objEl = document.getElementById("agent-objective-label");
+  if (objEl) objEl.textContent = st.objective || "No active objective.";
+
+  const planEl = document.getElementById("agent-plan-list");
+  if (planEl) {
+    const plan = st.plan || [];
+    const icons = {done:"✓", in_progress:"▸", failed:"✕", skipped:"–", pending:"○"};
+    planEl.innerHTML = plan.length
+      ? plan.map((s, idx) => `<div class="hud-list-item"><span><b>${icons[s.status] || "•"}</b> ${idx + 1}. ${escapeHtml(s.title)}</span><span class="mini-btn">${escapeHtml(s.status)}</span></div>`).join("")
+      : `<div style="font-size:11px; color:var(--text-muted);">Plan steps appear automatically during complex multi-step tasks.</div>`;
+  }
+
+  const goalsEl = document.getElementById("agent-goals-list");
+  if (goalsEl) {
+    const goals = st.goals || [];
+    goalsEl.innerHTML = goals.length
+      ? goals.map(g => `<div class="hud-list-item"><div style="min-width:0;flex:1;"><div><b>#${escapeHtml(g.id)}</b> [${escapeHtml(g.status)}] ${escapeHtml(g.objective)}</div>${g.result ? `<div style="font-size:10px;color:var(--text-muted);">${escapeHtml(g.result)}</div>` : ""}</div>${g.status === "running" ? `<button class="mini-btn" data-gid="${escapeHtml(g.id)}">ABORT</button>` : ""}</div>`).join("")
+      : `<div style="font-size:11px; color:var(--text-muted);">No background goals launched yet.</div>`;
+    goalsEl.querySelectorAll("button[data-gid]").forEach(b => {
+      b.onclick = () => hudCancelGoal(b.dataset.gid);
+    });
+  }
+
+  const traceEl = document.getElementById("agent-trace-list");
+  if (traceEl) {
+    const tr = st.trace || [];
+    traceEl.innerHTML = tr.length
+      ? tr.map(t => `<div class="hud-list-item"><span><span style="color:var(--text-muted);">${escapeHtml(t.time)}</span> [${escapeHtml(t.kind)}] ${escapeHtml(t.text)}</span></div>`).join("")
+      : `<div style="font-size:11px; color:var(--text-muted);">Waiting for autonomous activity...</div>`;
   }
 }
 
@@ -1899,6 +2008,7 @@ async function poll() {
         }
         if (data.subtitle) window.reo.subtitle(data.subtitle);
         if (data.session || data.device) window.reo.stats(data.session || [], data.device || []);
+        if (data.agent) renderAgentState(data.agent);
       }
     } catch (e) {}
   }

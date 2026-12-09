@@ -616,6 +616,45 @@ def manage_workflow(
     return f"Unknown workflow action '{act}'."
 
 
+def agent_task(
+    action: str = "status",
+    objective: str = "",
+    steps: list | str = None,
+    step_index: int = 0,
+    status: str = "done",
+    note: str = "",
+    goal_id: str = "",
+) -> str:
+    """Plan/track multi-step tasks or run autonomous background goals."""
+    from . import agent
+
+    act = asked_for(action, "status").strip().lower()
+    if act == "plan":
+        step_list = (
+            [s.strip() for s in re.split(r"[\n;]+", steps) if s.strip()]
+            if isinstance(steps, str)
+            else list(steps or [])
+        )
+        return agent.runtime.set_plan(asked_for(objective), step_list)
+    if act == "step":
+        return agent.runtime.update_step(int(step_index or 0), asked_for(status, "done"), asked_for(note))
+    if act == "start_goal":
+        obj = asked_for(objective).strip()
+        if not obj:
+            return "Provide an objective to launch a background agent goal."
+        item = agent.runtime.start_goal(obj)
+        return f"Started autonomous goal #{item['id']}: {item['objective']}."
+    if act == "cancel":
+        return agent.runtime.cancel_goal(asked_for(goal_id))
+    snap = agent.runtime.snapshot()
+    running = [g for g in snap["goals"] if g["status"] == "running"]
+    plan_txt = f" | Plan steps: {len(snap['plan'])}" if snap["plan"] else ""
+    if running:
+        desc = "; ".join(f"#{g['id']} {g['objective']}" for g in running[:3])
+        return f"Agent phase: {snap['phase']}{plan_txt}. Running goal(s): {desc}."
+    return f"Agent phase: {snap['phase']}{plan_txt}. No running background goals."
+
+
 def analyze_image(path: str = "", question: str = "Describe what is in this image.") -> str:
     """Inspect an image file in the workspace or at a path using Vision AI and OCR."""
     from . import vision_engine
@@ -749,6 +788,7 @@ FUNCTIONS = {
     "analyze_image": analyze_image,
     "extract_document": extract_document,
     "manage_workflow": manage_workflow,
+    "agent_task": agent_task,
 }
 
 EVERY_TOOL = [
@@ -1166,6 +1206,23 @@ EVERY_TOOL = [
                 "seconds": {"type": "number"},
                 "label": {"type": "string"},
                 "steps": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "agent_task",
+        "description": "Plan multi-step work or run autonomous background goals (plan, step, start_goal, status, cancel).",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string"},
+                "objective": {"type": "string"},
+                "steps": {"type": "array", "items": {"type": "string"}},
+                "step_index": {"type": "integer"},
+                "status": {"type": "string"},
+                "note": {"type": "string"},
+                "goal_id": {"type": "string"},
             },
             "required": ["action"],
         },

@@ -225,6 +225,21 @@ class Bridge:
         from . import workflows
         return workflows.scheduler.delete_routine(name)
 
+    def get_agent_state(self) -> dict:
+        """Return live agentic phase, plan steps, reflections, trace, and background goals."""
+        from . import agent
+        return agent.runtime.snapshot()
+
+    def start_agent_goal(self, objective: str) -> dict:
+        """Launch a multi-step autonomous background goal from the HUD."""
+        from . import agent
+        return agent.runtime.start_goal(objective)
+
+    def cancel_agent_goal(self, goal_id: str = "") -> str:
+        """Cancel running autonomous background goal(s)."""
+        from . import agent
+        return agent.runtime.cancel_goal(goal_id)
+
     def poll(self):
         """Everything the page wants, and never an exception.
 
@@ -239,6 +254,8 @@ class Bridge:
         missing from this tick. The events are drained first and handed over
         whatever else happens: losing those loses what reo said.
         """
+        from . import agent
+
         events = []
         try:
             while True:
@@ -247,8 +264,8 @@ class Bridge:
             pass
 
         answer = {"events": events, "session": [], "device": [],
-                  "subtitle": self._subtitle}
-        for part, fetch in (("session", stats.rows), ("device", _device)):
+                  "subtitle": self._subtitle, "agent": {}}
+        for part, fetch in (("session", stats.rows), ("device", _device), ("agent", agent.runtime.snapshot)):
             try:
                 answer[part] = fetch()
             except Exception as e:
