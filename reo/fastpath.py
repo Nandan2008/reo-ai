@@ -2,7 +2,7 @@
 
 Asked the time, reo was making a round trip to Groq, a tool call, and a second
 round trip - about two seconds for something the machine knows instantly. The
-pattern is jarvis-py's: route deterministically first, and only pay for the
+pattern follows Reo's own: route deterministically first, and only pay for the
 model when the phrasing is actually fuzzy.
 
 Every pattern here matches the WHOLE utterance. A keyword search would hijack
@@ -758,3 +758,4 @@ def answer(text: str):
         if said is not None:
             return said
     return None
+

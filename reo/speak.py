@@ -478,6 +478,11 @@ def _play(audio, rate, until=None) -> bool:
     """
     if getattr(audio, "ndim", 1) > 1:       # stereo: rare, and not worth a path
         audio = audio.mean(axis=1).astype(np.int16)
+    try:
+        from . import audio as au
+        au.echo_guard.note_output(audio, rate)
+    except Exception:
+        pass
     _begin(np.ascontiguousarray(audio, dtype=np.int16), rate, final=True)
     return _wait(len(audio) / rate, until)
 

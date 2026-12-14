@@ -132,30 +132,28 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
       const stroke = (a: number, cc = rgb) => `rgba(${cc[0]},${cc[1]},${cc[2]},${a})`;
       const t = now / 1000;
 
-      // ---- core glow -----------------------------------------------------------------------
-      const sphereR = R * 0.7 * cur.radius * ease * (1 + 0.1 * flare + 0.16 * voice);
+      // ---- crisp core aura & pinpoint starlight (no blurry fog) -----------------------------
+      const sphereR = R * 0.7 * cur.radius * ease * (1 + 0.08 * flare + 0.14 * voice);
       const breathe = still ? 0.5 : 0.5 + 0.5 * Math.sin(t * (v === 'idle' ? 0.8 : 2.4));
-      const glow = ctx.createRadialGradient(c, c, 0, c, c, sphereR * 1.5);
-      const boost = 1 + 0.9 * flare + 0.8 * voice; // the sphere visibly brightens the instant the name is heard
-      glow.addColorStop(0, stroke(Math.min(1, 0.55 * cur.glow * boost), hot));
-      glow.addColorStop(0.18, stroke(Math.min(1, 0.3 * cur.glow * boost)));
-      glow.addColorStop(0.6, stroke(Math.min(0.6, 0.07 * cur.glow * boost * 1.6)));
+      const boost = 1 + 0.9 * flare + 0.8 * voice;
+      const glow = ctx.createRadialGradient(c, c, 0, c, c, sphereR * 0.95);
+      glow.addColorStop(0, stroke(Math.min(0.65, 0.42 * cur.glow * boost), hot));
+      glow.addColorStop(0.35, stroke(Math.min(0.28, 0.14 * cur.glow * boost)));
       glow.addColorStop(1, stroke(0));
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(c, c, sphereR * 1.5, 0, TAU);
+      ctx.arc(c, c, sphereR * 0.95, 0, TAU);
       ctx.fill();
 
-      // ---- particle sphere -----------------------------------------------------------------
+      // Sparse pinpoint starlight specks around the reactor
       ctx.globalCompositeOperation = 'lighter';
       const cosA = Math.cos(angle);
       const sinA = Math.sin(angle);
       const tilt = 0.38;
       const cosT = Math.cos(tilt);
       const sinT = Math.sin(tilt);
-      for (let i = 0; i < POINTS; i++) {
-        const wob = 1 + cur.turb * Math.sin(t * 3.1 + cloud.phase[i]) + (v === 'listening' ? 0.05 * Math.sin(t * 6 - cloud.r[i] * 9) : 0);
-        const rr = cloud.r[i] * wob;
+      for (let i = 0; i < POINTS; i += 24) {
+        const rr = 0.78 + (cloud.r[i] * 0.42);
         const x0 = cloud.x[i] * rr;
         const y0 = cloud.y[i] * rr;
         const z0 = cloud.z[i] * rr;
@@ -163,34 +161,127 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
         const z1 = -x0 * sinA + z0 * cosA;
         const y2 = y0 * cosT - z1 * sinT;
         const z2 = y0 * sinT + z1 * cosT;
-        const depth = (z2 + 1) / 2; // 0 back … 1 front
-        const persp = 0.82 + depth * 0.3;
-        const px = c + x1 * sphereR * persp;
-        const py = c + y2 * sphereR * persp;
-        const inner = 1 - cloud.r[i];
-        const twinkle = 0.55 + 0.45 * Math.sin(t * 1.7 + cloud.phase[i]);
-        const alpha = (0.2 + depth * 0.8) * cur.glow * twinkle;
-        const star = i % 37 === 0; // a few larger points give the cloud sparkle and depth cues
-        const s = (0.9 + depth * 1.5) * (inner > 0.5 ? 1.3 : 1) * (star ? 2.1 : 1);
-        ctx.fillStyle = star ? `rgba(255,255,255,${Math.min(1, alpha * 1.4)})` : inner > 0.45 ? stroke(Math.min(1, alpha * 1.3), hot) : stroke(alpha);
+        const depth = (z2 + 1) / 2;
+        const px = c + x1 * sphereR * 1.15;
+        const py = c + y2 * sphereR * 1.15;
+        const twinkle = 0.4 + 0.6 * Math.sin(t * 1.9 + cloud.phase[i]);
+        const alpha = (0.35 + depth * 0.65) * cur.glow * twinkle;
+        const s = i % 72 === 0 ? 2 : 1.2;
+        ctx.fillStyle = i % 48 === 0 ? `rgba(255,255,255,${Math.min(1, alpha)})` : stroke(alpha, col.bright);
         ctx.fillRect(px - s / 2, py - s / 2, s, s);
       }
-      // bright nucleus
-      const nucleus = ctx.createRadialGradient(c, c, 0, c, c, sphereR * 0.42);
-      nucleus.addColorStop(0, `rgba(255,255,255,${0.95 * cur.glow * (0.8 + 0.2 * breathe)})`);
-      nucleus.addColorStop(0.12, `rgba(255,255,255,${0.7 * cur.glow})`);
-      nucleus.addColorStop(0.4, stroke(0.45 * cur.glow, hot));
+
+      // ---- razor-sharp concentric technical circuit rings ----------------------------------
+      ctx.globalCompositeOperation = 'source-over';
+      const circuitRings: [number, number[], number, number][] = [
+        [R * 0.65, [18, 6, 4, 6], 1.2, 0.55],
+        [R * 0.56, [30, 8, 8, 8], 1.5, 0.75],
+        [R * 0.46, [12, 5], 1.1, 0.5],
+        [R * 0.35, [22, 6, 4, 6], 1.6, 0.85],
+      ];
+      circuitRings.forEach(([rad, dash, lw, alpha], idx) => {
+        ctx.save();
+        ctx.translate(c, c);
+        ctx.rotate((idx % 2 === 0 ? ringA : ringB) * (0.28 + idx * 0.08));
+        ctx.strokeStyle = stroke(alpha * cur.glow * ease, idx % 2 === 1 ? col.bright : hot);
+        ctx.lineWidth = lw;
+        ctx.setLineDash(dash);
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, TAU * ease);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      });
+
+      // 8 radial engineering spokes between inner containment and outer circuit ring
+      ctx.strokeStyle = stroke(0.28 * cur.glow * ease, col.bright);
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 8; i++) {
+        const a = ringA * 0.15 + (i / 8) * TAU;
+        ctx.beginPath();
+        ctx.moveTo(c + Math.cos(a) * (R * 0.24), c + Math.sin(a) * (R * 0.24));
+        ctx.lineTo(c + Math.cos(a) * (R * 0.65), c + Math.sin(a) * (R * 0.65));
+        ctx.stroke();
+      }
+
+      // ---- blazing sharp plasma core + horizontal flare + containment rings ----------------
+      const coreR = sphereR * 0.22;
+      const nucleus = ctx.createRadialGradient(c, c, 0, c, c, coreR * 1.45);
+      nucleus.addColorStop(0, `rgba(255,255,255,${0.98 * cur.glow})`);
+      nucleus.addColorStop(0.32, `rgba(235,248,255,${0.92 * cur.glow})`);
+      nucleus.addColorStop(0.65, stroke(0.75 * cur.glow, hot));
       nucleus.addColorStop(1, stroke(0));
       ctx.fillStyle = nucleus;
       ctx.beginPath();
-      ctx.arc(c, c, sphereR * 0.42, 0, TAU);
+      ctx.arc(c, c, coreR * 1.45, 0, TAU);
       ctx.fill();
-      ctx.globalCompositeOperation = 'source-over';
 
-      // ---- rings ---------------------------------------------------------------------------
+      // Subtle horizontal anamorphic flare across the center core
+      const flareGrad = ctx.createLinearGradient(c - R * 0.48, c, c + R * 0.48, c);
+      flareGrad.addColorStop(0, stroke(0));
+      flareGrad.addColorStop(0.5, `rgba(255,255,255,${0.55 * cur.glow * (0.8 + 0.2 * breathe)})`);
+      flareGrad.addColorStop(1, stroke(0));
+      ctx.fillStyle = flareGrad;
+      ctx.fillRect(c - R * 0.48, c - 1, R * 0.96, 2);
+
+      ctx.strokeStyle = stroke(0.95 * cur.glow * ease, col.bright);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(c, c, R * 0.26, 0, TAU * ease);
+      ctx.stroke();
+      ctx.strokeStyle = stroke(0.8 * cur.glow * ease, hot);
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(c, c, R * 0.17, 0, TAU * ease);
+      ctx.stroke();
+
+      // ---- arc reactor coils & 3 tilted gyroscopic orbital rings ---------------------------
       const rInner = R * 0.74;
       const rDots = R * 0.86;
       const rOuter = R * 0.96;
+      const coilCount = 10;
+      const coilR = rInner - 1;
+      for (let i = 0; i < coilCount; i++) {
+        const a = ringA * 0.45 + (i / coilCount) * TAU;
+        ctx.save();
+        ctx.translate(c + Math.cos(a) * coilR, c + Math.sin(a) * coilR);
+        ctx.rotate(a);
+        ctx.fillStyle = stroke(0.92 * cur.glow * ease, hot);
+        ctx.strokeStyle = stroke(0.98 * ease, col.bright);
+        ctx.lineWidth = 1.2;
+        const cw = Math.max(8, R * 0.085);
+        const ch = Math.max(4, R * 0.042);
+        ctx.fillRect(-cw / 2, -ch / 2, cw, ch);
+        ctx.strokeRect(-cw / 2, -ch / 2, cw, ch);
+        ctx.restore();
+      }
+      const orbits: [number, number, number, number][] = [
+        [0.42, 0.34, 0.18, 0.65],
+        [-0.42, 0.34, -0.18, 0.65],
+        [0.12, 0.24, 0.28, 0.42],
+      ];
+      for (const [tiltAngle, ratio, speed, alpha] of orbits) {
+        const rot = tiltAngle + ringB * speed;
+        const rx = rDots * 0.98;
+        const ry = rDots * ratio;
+        ctx.save();
+        ctx.translate(c, c);
+        ctx.rotate(rot);
+        ctx.strokeStyle = stroke(alpha * cur.glow * ease, col.bright);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, TAU * ease);
+        ctx.stroke();
+        // Bright orbital node traveling on the ellipse
+        const nodeA = t * (0.8 + Math.abs(speed)) + tiltAngle * 3;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(Math.cos(nodeA) * rx, Math.sin(nodeA) * ry, 2.4, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // ---- rings ---------------------------------------------------------------------------
       ctx.lineCap = 'butt';
       // thin full ring
       ctx.strokeStyle = stroke(0.35);

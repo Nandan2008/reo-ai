@@ -17,6 +17,7 @@ from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -234,8 +235,8 @@ def main() -> None:
     parser.add_argument("--base-model", default="Qwen/Qwen2.5-1.5B-Instruct")
     parser.add_argument("--dataset", default=str(ROOT / "data" / "reo_sft_dataset.jsonl"))
     parser.add_argument("--out-dir", default=str(ROOT / "checkpoints" / "reo-1.5b-merged"))
-    parser.add_argument("--epochs", type=int, default=3)
-    parser.add_argument("--lr", type=float, default=2e-4)
+    parser.add_argument("--epochs", type=int, default=5)
+    parser.add_argument("--lr", type=float, default=1.5e-4)
     parser.add_argument("--max-len", type=int, default=2048)
     args = parser.parse_args()
 
@@ -276,10 +277,11 @@ def main() -> None:
     for q, a in _quick_eval(model, tokenizer, tools_schema):
         print(f"  Q: {q}\n  A: {a}\n")
 
+    model.config.use_cache = False
     model.enable_input_require_grads()
     lora_cfg = LoraConfig(
-        r=16,
-        lora_alpha=32,
+        r=32,
+        lora_alpha=64,
         lora_dropout=0.05,
         bias="none",
         task_type="CAUSAL_LM",
@@ -304,12 +306,15 @@ def main() -> None:
         per_device_train_batch_size=1,
         gradient_accumulation_steps=4,
         learning_rate=args.lr,
-        warmup_steps=5,
+        lr_scheduler_type="cosine",
+        warmup_steps=10,
+        weight_decay=0.01,
         logging_steps=5,
         save_strategy="no",
         bf16=(dtype == torch.bfloat16),
         fp16=(dtype == torch.float16),
         gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
         optim="adamw_torch",
         report_to="none",
         remove_unused_columns=False,
@@ -324,6 +329,7 @@ def main() -> None:
     )
     result = trainer.train()
     print(f"Training completed in {time.time() - t0:.1f}s | train_loss={result.training_loss:.4f}")
+    peft_model.save_pretrained(str(adapter_dir))
 
     # Merge LoRA adapter into full deployable weights
     merged_dir = Path(args.out_dir)

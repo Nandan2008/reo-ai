@@ -198,6 +198,36 @@ def _curated_examples() -> list[dict]:
             _msg_tool("call_1", "[4 pages]\nExecutive Summary: Q4 revenue increased 22% year over year."),
             _msg_assistant("[neutral] Report PDF is four pages long and highlights a 22 percent year-over-year Q4 revenue increase."),
         ],
+        # Direct website creation, incremental site update, label click, and memory check
+        [
+            _msg_user("Build a modern landing page for NovaPulse AI and open it in the browser."),
+            _msg_assistant(tool_calls=[{"name": "build_site", "arguments": {
+                "name": "novapulse_ai",
+                "html": "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><link rel=\"stylesheet\" href=\"style.css\"></head><body><main class=\"hero\"><h1>NovaPulse AI</h1><p>Real-time intelligence for modern teams.</p></main><script src=\"script.js\"></script></body></html>",
+                "css": "body{margin:0;font-family:system-ui;background:#07101f;color:#e3f1ff;display:grid;place-items:center;min-height:100vh}",
+                "js": "console.log('NovaPulse AI ready');",
+            }}]),
+            _msg_tool("call_1", "Created website 'novapulse_ai' at file:///C:/Users/kollu/OneDrive/Desktop/reo-work/novapulse_ai/index.html and opened it."),
+            _msg_assistant("[happy] Built the NovaPulse AI landing page and opened it in your browser."),
+        ],
+        [
+            _msg_user("Make the background darker on that site."),
+            _msg_assistant(tool_calls=[{"name": "build_site", "arguments": {"name": "", "css": "body{margin:0;font-family:system-ui;background:#020611;color:#e3f1ff;display:grid;place-items:center;min-height:100vh}"}}]),
+            _msg_tool("call_1", "Updated website 'novapulse_ai' and reopened it."),
+            _msg_assistant("[happy] Darkened the site background and refreshed it in your browser."),
+        ],
+        [
+            _msg_user("Click the Submit button."),
+            _msg_assistant(tool_calls=[{"name": "click_on", "arguments": {"text": "Submit"}}]),
+            _msg_tool("call_1", "Clicked Submit."),
+            _msg_assistant("[neutral] Clicked Submit."),
+        ],
+        [
+            _msg_user("What is using the most memory right now?"),
+            _msg_assistant(tool_calls=[{"name": "call_reo_tool", "arguments": {"tool_name": "system_status", "arguments": {}}}]),
+            _msg_tool("call_1", "{\"top_memory\": \"chrome.exe (3.1 GB)\", \"ram_percent\": 74}"),
+            _msg_assistant("[neutral] Chrome is using the most memory at 3.1 GB, with RAM at 74 percent."),
+        ],
     ]
     return [{"messages": [{"role": "system", "content": COMPACT_SYSTEM}] + conv} for conv in samples]
 

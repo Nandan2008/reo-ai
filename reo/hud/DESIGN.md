@@ -1,6 +1,6 @@
 # Reo AI Core & HUD Design Specification
 
-> **Aesthetic Reference:** Holographic AI Sphere Core (JARVIS / Cinematic Golden Hologram)  
+> **Aesthetic Reference:** Holographic AI Sphere Core (REO / Cinematic Golden Hologram)
 > **Target:** Reo Desktop Autonomous Operating HUD (`reo/hud/index.html`)  
 > **Color Standard:** Incandescent Golden Amber (`#ffa726` / `#ffc77a` / `#ffeb99` / `#d97706` / HSL hue 38°)  
 > **Author:** Antigravity Engineering  

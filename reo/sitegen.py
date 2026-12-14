@@ -214,6 +214,13 @@ def verify_site_bundle(site_dir) -> str:
         issues.append("contains blocking alert()")
     if re.search(r"https?://(?:www\.)?(?:example\.com|via\.placeholder|placeholder\.com|dummyimage)", html_text, re.IGNORECASE):
         issues.append("contains placeholder image URL")
+    for ref in re.findall(r'(?:href|src)=["\']([^"\']+)["\']', html_text, re.IGNORECASE):
+        low_ref = ref.strip().lower()
+        if not low_ref or low_ref.startswith(("http://", "https://", "data:", "#", "mailto:", "tel:", "//")):
+            continue
+        ref_clean = ref.split("?", 1)[0].split("#", 1)[0].lstrip("/")
+        if ref_clean and not (root / ref_clean).exists():
+            issues.append(f"missing local asset {ref_clean}")
     if not is_flagship_quality(html_text, css_text, js_text):
         issues.append("below flagship quality threshold")
 

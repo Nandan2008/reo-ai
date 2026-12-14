@@ -3,6 +3,7 @@ import threading
 import time
 from collections import deque
 
+import os
 import numpy as np
 import sounddevice as sd
 from faster_whisper import WhisperModel
@@ -325,10 +326,15 @@ class Microphone:
             except Exception:
                 pass
             talking = speaking()
+            if not talking and au.echo_guard.has_recent():
+                mono = block[:, 0] if getattr(block, "ndim", 1) > 1 else block
+                if not au.echo_guard.is_user_speech(mono, config.SAMPLE_RATE):
+                    talking = True
             with self._lock:
                 self._pumped += 1
                 if self._live is not None:
-                    self._live.put(block)
+                    if not talking:
+                        self._live.put(block)
                 elif not talking:
                     # Reo's own voice is not kept. The ring is what the next
                     # recording gets as pre-roll, and in hotkey mode the next
@@ -440,7 +446,10 @@ class Listener:
 
     def __init__(self):
         print("Loading speech model (first run downloads it)...")
-        self.model = WhisperModel(config.WHISPER_MODEL, device="cpu", compute_type="int8")
+        threads = max(1, min(8, (os.cpu_count() or 4) // 2))
+        self.model = WhisperModel(
+            config.WHISPER_MODEL, device="cpu", compute_type="int8", cpu_threads=threads
+        )
         # None means "work it out from what you hear, once". Detection costs
         # about as much again as the transcription itself - measured at 4.5s
         # against 2.2s on the same three second clip - and paying that on every
@@ -709,7 +718,9 @@ class Listener:
         else:
             self.heard_by = "here"
             text = self._here(clean)
-        if au.looks_hallucinated(text):
+        if au.looks_hallucinated(text) or au.is_silence_hallucination(
+            text, voice_seconds=getattr(self, "last_voice", None)
+        ):
             self.missed = "garbled"
             return ""
         return text
@@ -729,9 +740,19 @@ class Listener:
             # Whisper rates how likely each segment is to be silence. Taking
             # its word for that costs nothing and catches the inventions that
             # get past the loudness gate.
-            text = " ".join(
-                s.text for s in segments
-                if getattr(s, "no_speech_prob", 0.0) <= config.NO_SPEECH_PROB).strip()
+            kept_segs = [
+                s for s in segments
+                if getattr(s, "no_speech_prob", 0.0) <= config.NO_SPEECH_PROB
+            ]
+            text = " ".join(s.text for s in kept_segs).strip()
+            avg_lp = (
+                sum(float(getattr(s, "avg_logprob", 0.0) or 0.0) for s in kept_segs) / len(kept_segs)
+                if kept_segs else None
+            )
+            if au.is_silence_hallucination(
+                text, voice_seconds=getattr(self, "last_voice", None), avg_logprob=avg_lp
+            ):
+                return ""
         finally:
             self._one_at_a_time.release()
         return text

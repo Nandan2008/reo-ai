@@ -114,6 +114,10 @@ def _my_own_voice(text: str) -> bool:
     heard_words = heard.split()
     said_words = said.split()
     if len(heard_words) < 4 or len(said_words) < 4:
+        if SequenceMatcher(None, heard, said).ratio() >= 0.78:
+            return True
+        if heard_words and said_words and SequenceMatcher(None, heard_words, said_words).ratio() >= 0.66:
+            return True
         return False
 
     matcher = SequenceMatcher(None, heard_words, said_words, autojunk=False)

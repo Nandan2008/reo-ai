@@ -14,7 +14,7 @@ REQUEST_TIMEOUT = float(os.getenv("REO_REQUEST_TIMEOUT", "25"))
 # but a program is not one spoken sentence, and reo would stop in the middle
 # of writing one. It is a ceiling, not a target: a reply that does not need
 # the room does not spend it.
-MAX_REPLY_TOKENS = int(os.getenv("REO_MAX_REPLY_TOKENS", "2600"))
+MAX_REPLY_TOKENS = int(os.getenv("REO_MAX_REPLY_TOKENS", "8192"))
 # How long the tools in one reply may take between them. Nothing used to cap
 # this: read_page allows 15s, a search allows 8s across four backends, and the
 # model can ask for several rounds of them. One reply in his log took 18.5
@@ -184,10 +184,9 @@ if not Path(WORKSPACE).parent.exists():      # no OneDrive on this machine
     WORKSPACE = str(Path.home() / "Desktop" / "reo-work")
 # pynput spelling: <ctrl> <alt> <shift> <cmd> plus a letter.
 HOTKEY = os.getenv("REO_HOTKEY", "<ctrl>+<alt>+r")
-# Wake detection: "phrase" uses a model trained on the wake word itself and is
-# far more reliable; "whisper" transcribes the room and looks for a name, which
-# allows a custom name but needs a clean microphone.
-WAKE_ENGINE = os.getenv("REO_WAKE_ENGINE", "phrase")
+# Wake detection: "whisper" (the default) transcribes locally and recognizes
+# Reo's name; "phrase" uses the bundled hey_jarvis model and its Hey Jarvis trigger.
+WAKE_ENGINE = os.getenv("REO_WAKE_ENGINE", "whisper")
 # openWakeWord ships: hey_jarvis, alexa, hey_mycroft, hey_rhasspy
 WAKE_PHRASE = os.getenv("REO_WAKE_PHRASE", "hey_jarvis")
 WAKE_THRESHOLD = float(os.getenv("REO_WAKE_THRESHOLD", "0.5"))

@@ -4,9 +4,8 @@ The earlier approach transcribed every sound in the room with Whisper and looked
 for a name in the text. That asks a general speech model to do a job it was not
 built for, and on a quiet microphone it mostly returned hallucinations.
 
-openWakeWord scores 80ms frames against a model trained on one phrase. It is far
-cheaper to run continuously and far harder to fool: on synthesised speech here it
-scored 0.998 for "Hey Jarvis" and 0.000 for unrelated sentences.
+openWakeWord scores 80ms frames against a model trained on one phrase. The bundled`hey_jarvis` model's trigger is "Hey Jarvis"; Reo's default wake engine instead
+transcribes locally and matches the configured Reo name.
 """
 import os
 import re

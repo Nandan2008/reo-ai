@@ -1,4 +1,4 @@
-"""Tests for Reo's Visual Engine (OCR, screen/image analysis, coordinate lookup, and JARVIS vision wiring)."""
+"""Tests for Reo's Visual Engine (OCR, screen/image analysis, coordinate lookup, and REO vision wiring)."""
 
 import io
 import os
@@ -12,7 +12,7 @@ from unittest import mock
 from PIL import Image, ImageDraw, ImageFont
 
 from reo import config, tools, vision_engine
-from reo.jarvis_core import vision as jarvis_vision
+from reo.core import vision as reo_vision
 
 
 def _make_text_png(text: str, size: tuple[int, int] = (760, 160)) -> bytes:
@@ -106,13 +106,13 @@ class VisionEngineTests(unittest.TestCase):
         vp2 = vision_engine.resolve_vision_provider(env_explicit)
         self.assertEqual(vp2, ("k1", "https://example.test/v1", "custom-vlm"))
 
-    def test_jarvis_vision_module_wired_to_visual_engine(self):
-        png = _make_text_png("JARVIS CORE 2026")
+    def test_reo_vision_module_wired_to_visual_engine(self):
+        png = _make_text_png("REO CORE 2026")
         if os.name == "nt":
-            ocr_text = jarvis_vision.ocr_local(png)
-            self.assertIn("JARVIS", ocr_text.upper())
+            ocr_text = reo_vision.ocr_local(png)
+            self.assertIn("REO", ocr_text.upper())
         with mock.patch.object(vision_engine, "ask_vision_model", return_value=("Clean text banner", "mock-vlm")):
-            desc = jarvis_vision.describe_screen(png)
+            desc = reo_vision.describe_screen(png)
         self.assertEqual(desc, "Clean text banner")
 
     def test_take_screenshot_creates_workspace_dir_and_saves_file(self):

@@ -79,6 +79,18 @@ def write(name: str, content: str) -> str:
     except OSError as e:
         return f"Could not write it: {e}"
 
+    # Sync style.css <-> styles.css when updating a generated static site folder
+    if path.name in ("style.css", "styles.css"):
+        idx = path.parent / "index.html"
+        alt = path.parent / ("styles.css" if path.name == "style.css" else "style.css")
+        if idx.is_file():
+            try:
+                html_txt = idx.read_text(encoding="utf-8", errors="ignore")
+                if alt.name in html_txt and path.name not in html_txt:
+                    alt.write_text(content, encoding="utf-8")
+            except OSError:
+                pass
+
     undo.remember(f"writing {path.name}",
                   lambda: _put_back(path, replaced))
 

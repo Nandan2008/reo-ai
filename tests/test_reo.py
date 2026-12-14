@@ -4601,7 +4601,7 @@ class TheWakeWordPath(unittest.TestCase):
 
     def test_the_phrase_engine_names_itself_readably(self):
         from reo import phrase
-        # lower case on purpose: it is shown inside quotes, as say "hey jarvis"
+        # lower case on purpose: it is shown inside quotes, as say "hey reo"
         self.assertEqual(phrase.pretty("hey_jarvis"), "hey jarvis")
         self.assertTrue(phrase.pretty(config.WAKE_PHRASE))
 

@@ -33,7 +33,7 @@ function StepDots({ current, total }: { current: number; total: number }) {
 }
 
 function WelcomeStep({ onNext }: { onNext: () => void }) {
-  const name = useHud((s) => s.settings?.assistant_name) || 'J.A.R.V.I.S';
+  const name = useHud((s) => s.settings?.assistant_name) || 'Reo';
   const [visible, setVisible] = useState(false);
   useEffect(() => { const t = setTimeout(() => setVisible(true), 100); return () => clearTimeout(t); }, []);
   return (
@@ -56,7 +56,7 @@ function WelcomeStep({ onNext }: { onNext: () => void }) {
 }
 
 function NameStep({ onNext }: { onNext: () => void }) {
-  const current = useHud((s) => s.settings?.assistant_name) || 'J.A.R.V.I.S';
+  const current = useHud((s) => s.settings?.assistant_name) || 'Reo';
   const [value, setValue] = useState(current);
   const commit = () => { if (value.trim()) { patch({ assistant_name: value.trim() }); onNext(); } };
   return (
@@ -67,7 +67,7 @@ function NameStep({ onNext }: { onNext: () => void }) {
         <input type="text" className="ob-name-input" value={value} maxLength={40} autoFocus spellCheck={false}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') commit(); }} />
-        <p className="ob-name-preview"><Scramble text={value || 'J.A.R.V.I.S'} /></p>
+        <p className="ob-name-preview"><Scramble text={value || 'Reo'} /></p>
       </div>
       <button className="ob-cta" onClick={commit} disabled={!value.trim()}>Continue <ChevronRight size={18} /></button>
     </div>
@@ -76,7 +76,7 @@ function NameStep({ onNext }: { onNext: () => void }) {
 
 function PrivacyStep({ onNext }: { onNext: () => void }) {
   const current = useHud((s) => s.settings?.privacy_mode ?? 'hybrid');
-  const name = useHud((s) => s.settings?.assistant_name) || 'J.A.R.V.I.S';
+  const name = useHud((s) => s.settings?.assistant_name) || 'Reo';
   const shortName = name.replace(/\./g, '');
   const [selected, setSelected] = useState<PrivacyMode>(current);
   const commit = () => { patch({ privacy_mode: selected }); onNext(); };
@@ -218,7 +218,7 @@ function ThemeStep({ onNext }: { onNext: () => void }) {
 }
 
 function ReadyStep({ onFinish }: { onFinish: () => void }) {
-  const name = useHud((s) => s.settings?.assistant_name) || 'J.A.R.V.I.S';
+  const name = useHud((s) => s.settings?.assistant_name) || 'Reo';
   const shortName = name.replace(/\./g, '');
   const hotkeys = useHud((s) => s.hotkeys);
   const [launched, setLaunched] = useState(false);

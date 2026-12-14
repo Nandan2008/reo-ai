@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -174,6 +175,60 @@ class OutOfAllowance(RuntimeError):
         self.wait = wait
 
 
+_DIRECT_TOOLS = frozenset({
+    "open_app", "open_website", "build_site", "write_file", "read_file",
+    "list_files", "open_file", "see_screen", "click_on", "run_command",
+    "search_web", "get_datetime", "remember", "recall", "agent_task",
+    "manage_workflow", "call_reo_tool",
+})
+
+_DEFERRED_HINTS = {
+    "play_youtube": ("youtube", "music", "video", "song", "play"),
+    "get_battery": ("battery", "charge", "power"),
+    "take_screenshot": ("screenshot", "capture", "snap"),
+    "list_windows": ("window", "windows", "tab"),
+    "type_text": ("type", "enter", "write into"),
+    "press_key": ("press", "key", "shortcut", "hotkey"),
+    "click_mouse": ("click", "mouse", "coordinate"),
+    "move_cursor": ("cursor", "mouse", "move"),
+    "scroll_mouse": ("scroll", "page down", "page up"),
+    "fetch_research_paper": ("paper", "research", "arxiv", "scholar"),
+    "extract_document": ("pdf", "docx", "document", "extract"),
+    "analyze_image": ("image", "photo", "picture", "ocr"),
+    "control_system": ("volume", "mute", "brightness", "lock", "sleep"),
+    "read_page": ("page", "article", "url", "http"),
+    "look_up": ("wikipedia", "define", "who is", "what is"),
+    "past_chats": ("earlier", "yesterday", "last time", "chat"),
+    "answer_about_yourself": ("who are you", "your name", "yourself"),
+}
+
+
+def select_tools(query: str, tools_list: list[dict], *, compact: bool = False,
+                 used_names: set[str] | None = None) -> list[dict]:
+    """Reo tiered tool exposure: keep core tools direct
+    and activate deferred tools on demand by utterance keywords."""
+    if not compact:
+        return tools_list
+    low = (query or "").lower()
+    keep = set(_DIRECT_TOOLS) | set(used_names or ())
+    for tname, kws in _DEFERRED_HINTS.items():
+        if any(k in low for k in kws):
+            keep.add(tname)
+    return [t for t in tools_list if (t.get("function") or {}).get("name") in keep]
+
+
+def _looks_like_fake_action_claim(user_text: str, reply: str) -> bool:
+    """Detect when a model claims to have built/opened something without calling any tool."""
+    u = (user_text or "").lower()
+    r = (reply or "").lower()
+    asked_action = any(k in u for k in ("website", "web app", "site", "landing page", "portfolio", "build", "create", "open"))
+    claimed_done = any(k in r for k in (
+        "i just built", "i've built", "i built", "is now live", "should be opening",
+        "opened it", "open in your browser", "created the site", "created the website",
+    ))
+    return asked_action and claimed_done
+
+
 class Brain:
     def __init__(self, pool=None):
         self.pool = providers.pool() if pool is None else pool
@@ -197,11 +252,15 @@ class Brain:
             # there is nothing to wait for that saying so would not do better.
             patient = (config.LOCAL_TIMEOUT if provider.name == "ollama"
                        else config.REQUEST_TIMEOUT)
-            self._clients[index] = OpenAI(api_key=provider.key, base_url=provider.base_url,
-                                          timeout=patient, max_retries=0)
+            kwargs_client = dict(api_key=provider.key, base_url=provider.base_url,
+                                 timeout=patient, max_retries=0)
+            if "localhost" in provider.base_url or "127.0.0.1" in provider.base_url:
+                import httpx
+                kwargs_client["http_client"] = httpx.Client(trust_env=False, timeout=patient)
+            self._clients[index] = OpenAI(**kwargs_client)
         return self._clients[index]
 
-    def _ask(self, provider, client, with_tools: bool):
+    def _ask(self, provider, client, with_tools: bool, max_tokens_override: int | None = None):
         """One API call."""
         today = datetime.now().strftime("%A, %d %B %Y")
         # Facts about this user travel with every request, so reo knows them
@@ -212,11 +271,25 @@ class Brain:
             model=provider.model,
             messages=[{"role": "system",
                        "content": f"{SYSTEM} Today is {today}.{known}"}] + self.history,
-            max_tokens=config.MAX_REPLY_TOKENS,
+            max_tokens=max_tokens_override or config.MAX_REPLY_TOKENS,
             temperature=0.3,
         )
         if with_tools:
-            kwargs.update(tools=OPENAI_TOOLS, tool_choice="auto")
+            compact = (provider.name in ("ollama", "gemini", "generativelanguage")) or (os.getenv("REO_TIERED_TOOLS") == "1")
+            last_user = next(
+                (m.get("content", "") for m in reversed(self.history) if m.get("role") == "user"),
+                "",
+            )
+            used_names = {
+                (tc.get("function") or {}).get("name")
+                for m in self.history
+                if m.get("role") == "assistant"
+                for tc in (m.get("tool_calls") or [])
+            }
+            chosen_tools = select_tools(
+                str(last_user), OPENAI_TOOLS, compact=compact, used_names=used_names
+            )
+            kwargs.update(tools=chosen_tools, tool_choice="auto")
         # gpt-oss reasons before it answers, and reo answers in one sentence.
         # Measured over three questions: 104 output tokens on the default
         # against 37 on "low", for the same answers. Same wall time, but a
@@ -256,7 +329,7 @@ class Brain:
         self.history = [m for m in self.history if id(m) not in doomed]
         return True
 
-    def _complete(self, with_tools: bool):
+    def _complete(self, with_tools: bool, max_tokens_override: int | None = None):
         """Ask whoever will answer.
 
         A per-minute token limit is not a failure worth speaking out loud when
@@ -269,7 +342,7 @@ class Brain:
         for _ in range(len(self.pool)):
             index, provider = self.pool.current()
             try:
-                return self._ask(provider, self._client(index, provider), with_tools)
+                return self._ask(provider, self._client(index, provider), with_tools, max_tokens_override=max_tokens_override)
             except (RateLimitError, APIConnectionError, APITimeoutError) as e:
                 self.pool.bench(index)
                 limited += isinstance(e, RateLimitError)
@@ -304,6 +377,9 @@ class Brain:
         steps_cap = max(2, int(max_steps if max_steps is not None else TOOL_STEPS))
         budget_cap = float(budget_seconds if budget_seconds is not None else config.TOOL_BUDGET)
         failed_calls: dict[tuple[str, str], int] = {}
+        seen_success: dict[tuple[str, str], tuple[str, int]] = {}
+        ran_any_tool = False
+        nudged_fake_claim = False
         agent.runtime.set_phase("executing", text if len(text) <= 120 else text[:117] + "...")
         try:
             for step in range(steps_cap):
@@ -317,18 +393,43 @@ class Brain:
                 if not msg.tool_calls:
                     reply = tighten((msg.content or "").strip())
                     if not reply and resp.choices[0].finish_reason == "length":
-                        # reasoning models can spend max_tokens before saying anything
-                        reply = "I ran out of room before I could answer. Ask me again more simply."
-                    self.history.append({"role": "assistant", "content": reply})
-                    agent.runtime.set_phase("idle")
-                    return reply
+                        # Retry once with a larger token ceiling for thinking/website-generation turns
+                        try:
+                            retry_resp = self._complete(
+                                with_tools=True,
+                                max_tokens_override=max(config.MAX_REPLY_TOKENS * 2, 16384),
+                            )
+                            retry_msg = retry_resp.choices[0].message
+                            if retry_msg.tool_calls:
+                                msg = retry_msg
+                                resp = retry_resp
+                            else:
+                                reply = tighten((retry_msg.content or "").strip())
+                        except Exception:
+                            pass
+                    if not msg.tool_calls:
+                        if not reply and resp.choices[0].finish_reason == "length":
+                            # reasoning models can spend max_tokens before saying anything
+                            reply = "I ran out of room before I could answer. Ask me again more simply."
+                        if not ran_any_tool and not nudged_fake_claim and _looks_like_fake_action_claim(text, reply):
+                            nudged_fake_claim = True
+                            self.history.append({"role": "assistant", "content": reply})
+                            self.history.append({
+                                "role": "user",
+                                "content": "You claimed you performed that action without calling any tool. "
+                                           "Call the required tool now (such as build_site) instead of describing it.",
+                            })
+                            continue
+                        self.history.append({"role": "assistant", "content": reply})
+                        agent.runtime.set_phase("idle")
+                        return reply
 
                 # If the model directly invoked a tool from Reo's 231 extended catalog,
                 # wrap it into call_reo_tool so history remains consistent with OPENAI_TOOLS.
                 try:
-                    from .jarvis_bridge import is_jarvis_tool
+                    from .bridge import is_reo_tool
                     for tc in msg.tool_calls:
-                        if tc.function.name not in KNOWN_TOOLS and is_jarvis_tool(tc.function.name):
+                        if tc.function.name not in KNOWN_TOOLS and is_reo_tool(tc.function.name):
                             try:
                                 orig_args = json.loads(tc.function.arguments or "{}")
                             except Exception:
@@ -354,16 +455,29 @@ class Brain:
                         "content": "That tool does not exist. Use one you were given, "
                                    "or just answer."})
                     continue
+                ran_any_tool = True
+
+                def _tc_dict(tc):
+                    entry = {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": (tc.function.arguments if tc.function.name == "build_site"
+                                          else _slim(tc.function.arguments)),
+                        },
+                    }
+                    extra = getattr(tc, "extra_content", None) or (
+                        getattr(tc, "model_extra", None) or {}
+                    ).get("extra_content")
+                    if extra is not None:
+                        entry["extra_content"] = extra
+                    return entry
 
                 self.history.append({
                     "role": "assistant",
                     "content": msg.content or "",
-                    "tool_calls": [
-                        {"id": tc.id, "type": "function",
-                         "function": {"name": tc.function.name,
-                                      "arguments": tc.function.arguments if tc.function.name == "build_site" else _slim(tc.function.arguments)}}
-                        for tc in runnable
-                    ],
+                    "tool_calls": [_tc_dict(tc) for tc in runnable],
                 })
                 session.add_tools(len(runnable))
                 wanted = []
@@ -389,15 +503,27 @@ class Brain:
                         (tc.function.name, json.dumps(args or {}, sort_keys=True, default=str))
                         for tc, args in wanted
                     ]
-                    blocked = {i for i, sig in enumerate(signatures) if failed_calls.get(sig, 0) >= 1}
-                    if blocked:
+                    blocked_failed = {i for i, sig in enumerate(signatures) if failed_calls.get(sig, 0) >= 1}
+                    repeat_done = {
+                        i for i, sig in enumerate(signatures)
+                        if seen_success.get(sig, ("", 0))[1] >= 2
+                    }
+                    if blocked_failed or repeat_done:
                         results = []
                         for idx_w, (tc, args) in enumerate(wanted):
-                            if idx_w in blocked:
+                            sig = signatures[idx_w]
+                            if idx_w in blocked_failed:
                                 agent.runtime.record_reflection(f"Blocked duplicate failed call: {tc.function.name}")
                                 results.append(
                                     f"Tool {tc.function.name} already failed with those exact arguments. "
                                     "Reflect and choose a different tool/parameters, or answer plainly."
+                                )
+                            elif idx_w in repeat_done:
+                                prev_out, count = seen_success[sig]
+                                seen_success[sig] = (prev_out, count + 1)
+                                results.append(
+                                    f"{prev_out}\n[Note: You already ran {tc.function.name} (#{count + 1}) and got this result. "
+                                    "Stop calling this tool and Answer now, out loud, with what you already have.]"
                                 )
                             else:
                                 results.append(run_tool(tc.function.name, args))
@@ -426,6 +552,8 @@ class Brain:
                             )
                         else:
                             failed_calls.pop(sig, None)
+                            prev_out, prev_cnt = seen_success.get(sig, ("", 0))
+                            seen_success[sig] = (str(raw_res), prev_cnt + 1)
                             annotated.append(raw_res)
                     results = annotated
 

@@ -87,11 +87,11 @@ class Bridge:
         except Exception:
             return False
 
-    def get_jarvis_tools(self):
-        """Expose all 231 JARVIS tools to the frontend."""
+    def get_reo_tools(self):
+        """Expose all 231 REO tools to the frontend."""
         try:
-            from .jarvis_bridge import get_jarvis_tools
-            return get_jarvis_tools()
+            from .bridge import get_reo_tools
+            return get_reo_tools()
         except Exception as e:
             return []
 

@@ -112,4 +112,19 @@ describe('store reducer', () => {
     const s = run(Array.from({ length: 70 }, () => t));
     expect(s.series.cpu).toHaveLength(60);
   });
+
+  it('tracks a denied approval and harmless tool execution cleanly', () => {
+    const approval = { approval_id: 'a2', run_id: 'r2', call_id: 'c2', tool: 'shell_run', summary: 'Delete', args: {}, tier: 3 as const, reason: 'destructive', can_remember: false, timeout_s: 120 };
+    let s = run([
+      { type: 'tool.start', run_id: 'r2', call_id: 'c1', tool: 'system_info', tier: 0, summary: 'Check vitals', args: {} },
+      { type: 'tool.end', call_id: 'c1', status: 'ok', duration_ms: 8, error: null },
+      { type: 'tool.start', run_id: 'r2', call_id: 'c2', tool: 'shell_run', tier: 3, summary: 'Delete', args: {} },
+      { type: 'approval.request', ...approval },
+      { type: 'approval.resolved', approval_id: 'a2', decision: 'deny' },
+      { type: 'tool.end', call_id: 'c2', status: 'denied', duration_ms: 0, error: 'Denied by user' },
+    ]);
+    expect(s.approvals).toHaveLength(0);
+    expect(s.activity[0]).toMatchObject({ tool: 'system_info', status: 'ok' });
+    expect(s.activity[1]).toMatchObject({ tool: 'shell_run', status: 'denied' });
+  });
 });

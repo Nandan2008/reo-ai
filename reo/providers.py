@@ -29,11 +29,13 @@ KNOWN = {
               "Llama-4-Maverick-17B-128E-Instruct-FP8", "LLAMA_MODEL"),
     "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1",
              "openai/gpt-oss-120b", "GROQ_MODEL"),
+    "nvidia": ("NVIDIA_API_KEY", "https://integrate.api.nvidia.com/v1",
+               "nvidia/nemotron-3.5-lightning-30b-a3b", "NVIDIA_MODEL"),
     "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1",
                    "meta-llama/llama-3.3-70b-instruct:free", "OPENROUTER_MODEL"),
     "gemini": ("GEMINI_API_KEY",
                "https://generativelanguage.googleapis.com/v1beta/openai/",
-               "gemini-2.0-flash", "GEMINI_MODEL"),
+               "gemini-3.5-flash-lite", "GEMINI_MODEL"),
 }
 
 

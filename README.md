@@ -1,4 +1,4 @@
-﻿# reo
+# reo
 
 A voice assistant that runs on your own Windows laptop. Hold a key, say
 something, and it answers out loud. It opens programs, searches the web,
@@ -64,16 +64,15 @@ Three ways to summon it, set by `REO_MODE` in `.env`:
 | `wake` | Always listening, answers to "Reo, what time is it?" |
 | `push` | Press Enter in its window first. |
 
-`wake` listens for **"Hey Jarvis"** using openWakeWord, a model trained on that one
-phrase. It only has to recognise a sound, not transcribe the room, so it works where
-the older approach did not: on synthesised speech it scores 0.998 for the phrase and
-0.000 for unrelated sentences.
+In `wake` mode, Reo listens for its name using local speech recognition by default.
+The transcript is matched against `REO_WAKE_WORDS` (which defaults to Reo and a few
+common recognition variants). No audio or transcript is sent to a service.
 
 ### Being woken by its own name
 
-reo is called reo whatever wakes it - the name lives in the brain, not the wake word.
-But openWakeWord only ships models for `hey_jarvis`, `alexa`, `hey_mycroft` and
-`hey_rhasspy`, and none of them is "reo". Three ways round that:
+Reo recognizes its name with local speech recognition by default. The optional bundled
+`hey_jarvis` model is a third-party model whose trigger is "Hey Jarvis". openWakeWord
+also ships `alexa`, `hey_mycroft` and `hey_rhasspy`, but no Reo model.
 
 | | how | works today |
 | --- | --- | --- |
@@ -82,10 +81,10 @@ But openWakeWord only ships models for `hey_jarvis`, `alexa`, `hey_mycroft` and
 | A model trained on "reo" | `REO_WAKE_PHRASE=C:\path
 eo.onnx` | once you train one |
 
-The third is the real answer. openWakeWord's training notebook generates synthetic
-examples of a phrase and trains a model on a free Colab GPU; it hands back a `.onnx`
-you point `REO_WAKE_PHRASE` at, and reo loads it like any other. Training locally
-instead needs PyTorch, which is a ~2GB download.
+If you want a dedicated phrase detector, openWakeWord's training notebook generates
+synthetic examples of a phrase and trains a model on a free Colab GPU; point
+`REO_WAKE_PHRASE` at the resulting `.onnx` file. Training locally needs PyTorch,
+which is a ~2GB download.
 
 `REO_WAKE_ENGINE=whisper` is the fallback that allows any name with no training, by
 transcribing and matching `REO_WAKE_WORDS`. It needs a cleaner microphone than a
@@ -656,7 +655,7 @@ Three ideas came from open-source assistants rather than from here. Each one
 is named in the file that uses it, so it is findable from the code and not
 only from this list.
 
-**jarvis-py** - the fast path, in `reo/fastpath.py`. Route deterministically
+**reo-py** - the fast path, in `reo/fastpath.py`. Route deterministically
 first and only pay for the model when the phrasing is actually fuzzy. Asked
 the time, reo was making a round trip to Groq, a tool call and a second round
 trip, for something the machine already knew. The version here is its idea
@@ -1011,3 +1010,4 @@ Measured free-tier limits for `openai/gpt-oss-120b`: 30 requests a minute,
 - Reo mishears words: set REO_WHISPER_MODEL=small in .env (more accurate, slower).
 - Only ever speaking English? Set REO_LANGUAGE=en to skip even the first detection.
 - To switch providers (Gemini, OpenRouter, local Ollama), change LLM_BASE_URL / LLM_MODEL in .env. No code changes needed.
+

@@ -1,4 +1,6 @@
 """Cleaning up what a quiet laptop microphone gives us before Whisper sees it."""
+import threading
+import time
 import numpy as np
 
 TARGET_PEAK = 0.5
@@ -91,8 +93,8 @@ def looks_hallucinated(text: str) -> bool:
     and again and again and again" - which it did not, because the sentence
     as a whole was unique.
     """
-    sentences = [s.strip().lower() for s in text.replace("?", ".").replace("!", ".").split(".")]
-    sentences = [s for s in sentences if len(s) > 3]
+    sentences = [s.strip().lower() for s in text.replace("?", ".").replace("!", ".").replace(", and ", ".").replace(",", ".").split(".")]
+    sentences = [s.removeprefix("and ").strip() for s in sentences if len(s.strip()) > 3]
     if len(sentences) >= 2 and len(set(sentences)) == 1:
         return True
 
@@ -105,7 +107,44 @@ def looks_hallucinated(text: str) -> bool:
     # Amara.org community Subtitles by the Amara.org community".
     return (_says_twice(words, 1, times=4)
             or any(_says_twice(words, size, times=3) for size in (2, 3))
-            or any(_says_twice(words, size, times=2) for size in range(4, 9)))
+            or any(_says_twice(words, size, times=2) for size in range(4, 16)))
+
+
+_SILENCE_PHANTOMS = frozenset({
+    "thank you",
+    "thank you very much",
+    "thanks",
+    "thanks for watching",
+    "thank you for watching",
+    "bye",
+    "you",
+    "b",
+    "i m sorry",
+    "i am sorry",
+    "ah that is a good question",
+    "that is a good question",
+    "subtitles by the amara org community",
+})
+
+
+def is_silence_hallucination(
+    text: str,
+    *,
+    voice_seconds: float | None = None,
+    avg_logprob: float | None = None,
+) -> bool:
+    """Catch common single-phrase Whisper hallucinations emitted on near-silent clips."""
+    cleaned = "".join(
+        c if (c.isalnum() or c.isspace()) else " " for c in (text or "").lower()
+    )
+    normalized = " ".join(cleaned.split())
+    if not normalized or normalized not in _SILENCE_PHANTOMS:
+        return False
+    if voice_seconds is not None and voice_seconds < 0.45:
+        return True
+    if avg_logprob is not None and avg_logprob < -0.9:
+        return True
+    return False
 
 
 # --- telling a voice from a room ------------------------------------------
@@ -179,3 +218,89 @@ class VoiceDetector:
             return -1.0
         self._context = frames[-1:, -CONTEXT:]
         return float(probs.max())
+
+
+# --- Reo spectral self-echo guard ---
+
+_ECHO_BAND_EDGES = (200, 400, 700, 1100, 1700, 2600, 3800, 5200, 7000)
+
+
+def band_energies(pcm: np.ndarray, sr: int) -> np.ndarray:
+    """Compute energy across 8 log-spaced speech bands (sample-rate agnostic)."""
+    arr = np.asarray(pcm, dtype=np.float32).reshape(-1)
+    if arr.size == 0 or sr <= 0:
+        return np.zeros(len(_ECHO_BAND_EDGES) - 1, dtype=np.float32)
+    if np.issubdtype(np.asarray(pcm).dtype, np.integer):
+        arr = arr / 32768.0
+    arr = arr - float(np.mean(arr))
+    n = len(arr)
+    win = np.hanning(n).astype(np.float32)
+    nfft = 1 << (n - 1).bit_length()
+    spec = np.abs(np.fft.rfft(arr * win, n=nfft))
+    freqs = np.fft.rfftfreq(nfft, d=1.0 / sr)
+    out = np.zeros(len(_ECHO_BAND_EDGES) - 1, dtype=np.float32)
+    for i in range(len(_ECHO_BAND_EDGES) - 1):
+        mask = (freqs >= _ECHO_BAND_EDGES[i]) & (freqs < _ECHO_BAND_EDGES[i + 1])
+        if mask.any():
+            out[i] = float(np.sum(spec[mask]))
+    return out
+
+
+class EchoGuard:
+    """Suppress residual speaker-echo tails using 8-band spectral projection."""
+
+    def __init__(self, history_s: float = 1.5, residual_threshold: float = 0.25) -> None:
+        self._history_s = history_s
+        self._residual_threshold = residual_threshold
+        self._recent: list[tuple[float, np.ndarray]] = []
+        self._lock = threading.Lock()
+
+    def note_output(self, pcm: np.ndarray, sr: int, when: float | None = None) -> None:
+        arr = np.asarray(pcm).reshape(-1)
+        if arr.size == 0 or sr <= 0:
+            return
+        now = time.time() if when is None else when
+        chunk = max(1, int(sr * 0.1))
+        slices: list[tuple[float, np.ndarray]] = []
+        for idx in range(0, len(arr), chunk):
+            part = arr[idx:idx + chunk]
+            if len(part) >= min(chunk, 128):
+                slices.append((now + (idx / sr), band_energies(part, sr)))
+        if not slices:
+            return
+        with self._lock:
+            self._recent.extend(slices)
+            cutoff = now - self._history_s
+            self._recent = [(t, b) for t, b in self._recent if t >= cutoff]
+
+    def has_recent(self, when: float | None = None) -> bool:
+        now = time.time() if when is None else when
+        cutoff = now - self._history_s
+        with self._lock:
+            self._recent = [(t, b) for t, b in self._recent if t >= cutoff]
+            return bool(self._recent)
+
+    def is_user_speech(self, pcm: np.ndarray, sr: int, when: float | None = None) -> bool:
+        now = time.time() if when is None else when
+        cutoff = now - self._history_s
+        with self._lock:
+            self._recent = [(t, b) for t, b in self._recent if t >= cutoff]
+            refs = [b for t, b in self._recent if t <= now + 0.1]
+        if not refs:
+            return True
+        bands = band_energies(pcm, sr)
+        total = float(np.sum(bands))
+        if total <= 1e-8:
+            return True
+        best_res = 1.0
+        for ref in refs:
+            denom = float(np.dot(ref, ref))
+            if denom <= 1e-12:
+                continue
+            alpha = max(0.0, float(np.dot(bands, ref)) / denom)
+            res = np.maximum(bands - alpha * ref, 0.0)
+            best_res = min(best_res, float(np.sum(res)) / total)
+        return best_res >= self._residual_threshold
+
+
+echo_guard = EchoGuard()

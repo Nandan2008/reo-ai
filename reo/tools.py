@@ -16,9 +16,53 @@ from .chats import chats
 
 
 
+_LAST_SITE_DIR: Path | None = None
+
+
+def _find_local_site(query: str = "") -> Path | None:
+    """Resolve a built local site in WORKSPACE by name, guessed domain, or last built."""
+    raw = (query or "").strip()
+    low = raw.lower()
+    if low in ("", "site", "the site", "local", "my site", "last", "last site", "preview"):
+        if _LAST_SITE_DIR is not None and (_LAST_SITE_DIR / "index.html").is_file():
+            return _LAST_SITE_DIR / "index.html"
+
+    cleaned = re.sub(r"^https?://", "", low)
+    cleaned = re.sub(r"^www\.", "", cleaned)
+    cleaned = cleaned.split("/", 1)[0].split("?", 1)[0]
+    cleaned = re.sub(r"\.(com|io|org|net|app|dev|ai|co|site)$", "", cleaned)
+    slug = re.sub(r"[^a-z0-9]", "", cleaned)
+    if not slug:
+        return None
+
+    ws = Path(config.WORKSPACE)
+    candidates: list[Path] = []
+    if _LAST_SITE_DIR is not None:
+        candidates.append(_LAST_SITE_DIR)
+    if ws.is_dir():
+        candidates.extend(p for p in ws.iterdir() if p.is_dir())
+    for folder in candidates:
+        idx = folder / "index.html"
+        if not idx.is_file():
+            continue
+        folder_slug = re.sub(r"[^a-z0-9]", "", folder.name.lower())
+        if folder_slug and (folder_slug == slug or slug in folder_slug or folder_slug in slug):
+            return idx
+    return None
+
+
 def open_app(name: str) -> str:
+    name = asked_for(name).strip()
+    if not name:
+        return "Say which app to open."
     from .apps import open_app as _open
-    return _open(name)
+    res = _open(name)
+    if "not" in res.lower() or "could not" in res.lower() or "no app" in res.lower():
+        local_site = _find_local_site(name)
+        if local_site is not None:
+            webbrowser.open(local_site.resolve().as_uri())
+            return f"Opened local site {local_site.parent.name} ({local_site.name}) in your browser."
+    return res
 
 
 def list_apps() -> str:
@@ -28,6 +72,10 @@ def list_apps() -> str:
 
 def open_website(url: str = "") -> str:
     url = asked_for(url).strip()
+    local_site = _find_local_site(url)
+    if local_site is not None:
+        webbrowser.open(local_site.resolve().as_uri())
+        return f"Opened local site {local_site.parent.name} ({local_site.name}) in your browser."
     if not url or "." not in url:
         return "Say which website, with its address."
     if not url.startswith(("http://", "https://")):
@@ -440,14 +488,19 @@ Write-Output "PROMPTED"
 
 def build_site(name: str = "", html: str = "", css: str = "", js: str = "", framework: str = "static") -> str:
     """Create a complete website (static HTML/CSS/JS or React/Next.js/FastAPI/Flask) in your workspace."""
-    name = re.sub(r"[^\w\-]", "_", asked_for(name).strip().lower()) or "site"
+    global _LAST_SITE_DIR
+    raw_name = asked_for(name).strip()
+    if not raw_name and _LAST_SITE_DIR is not None and (_LAST_SITE_DIR / "index.html").is_file():
+        name = _LAST_SITE_DIR.name
+    else:
+        name = re.sub(r"[^\w\-]", "_", raw_name.lower()) or "site"
     html = asked_for(html).strip()
     css = asked_for(css).strip()
     js = asked_for(js).strip()
     fw = asked_for(framework, "static").strip().lower() or "static"
 
     if fw in ("react", "nextjs", "fastapi", "flask", "node", "python"):
-        from .jarvis_core.tools.project_tools import ProjectCreateArgs, _create_project
+        from .core.tools.project_tools import ProjectCreateArgs, _create_project
 
         desc_txt = re.sub(r"<[^>]+>", " ", html).strip()[:400] if html else ""
         ws_dir = Path(config.WORKSPACE)
@@ -456,6 +509,27 @@ def build_site(name: str = "", html: str = "", css: str = "", js: str = "", fram
         res = _create_project(ProjectCreateArgs(name=safe_proj, type=fw, path=str(ws_dir), description=desc_txt))
         files = ", ".join(res.get("files", [])[:8])
         return f"Scaffolded {fw} project '{safe_proj}' in {res['created']} ({files})."
+
+    site_dir = Path(config.WORKSPACE) / name
+    existing_index = site_dir / "index.html"
+    if not html and existing_index.is_file() and (css or js):
+        site_dir.mkdir(parents=True, exist_ok=True)
+        _LAST_SITE_DIR = site_dir
+        updated = []
+        if css:
+            (site_dir / "style.css").write_text(css, encoding="utf-8")
+            updated.append("style.css")
+        if js:
+            (site_dir / "script.js").write_text(js, encoding="utf-8")
+            updated.append("script.js")
+        verification = ""
+        try:
+            from . import sitegen
+            verification = " " + sitegen.verify_site_bundle(site_dir)
+        except Exception:
+            verification = ""
+        webbrowser.open(existing_index.resolve().as_uri())
+        return f"Updated website '{name}' ({', '.join(updated)}) and reopened it in your browser.{verification}"
 
     if not html:
         return "Provide the HTML content for the website."
@@ -470,6 +544,7 @@ def build_site(name: str = "", html: str = "", css: str = "", js: str = "", fram
 
     site_dir = Path(config.WORKSPACE) / name
     site_dir.mkdir(parents=True, exist_ok=True)
+    _LAST_SITE_DIR = site_dir
 
     if css and "style.css" not in html and "<head>" in html:
         html = html.replace("<head>", '<head>\n  <link rel="stylesheet" href="style.css">', 1)
@@ -742,9 +817,6 @@ def call_reo_tool(tool_name: str = "", arguments: dict | str = None) -> str:
     elif arguments is None:
         arguments = {}
     return run_tool(tool_name, arguments)
-
-
-call_jarvis_tool = call_reo_tool
 
 
 FUNCTIONS = {
@@ -1324,9 +1396,7 @@ def get_recent_audit_log(limit: int = 50) -> list[dict]:
     return list(reversed(TOOL_AUDIT_LOG[-limit:]))
 
 
-TOOL_ALIASES = {
-    "call_jarvis_tool": call_reo_tool,
-}
+TOOL_ALIASES: dict[str, object] = {}
 
 
 def run_tool(name: str, args: dict) -> str:
@@ -1342,12 +1412,12 @@ def run_tool(name: str, args: dict) -> str:
                 status = "error"
                 result = f"Tool {name} failed: {e}"
         else:
-            # Check JARVIS bridge for 231 advanced tools
+            # Check REO bridge for 231 advanced tools
             try:
-                from .jarvis_bridge import run_jarvis_tool, registry, ensure_loaded
+                from .bridge import run_reo_tool, registry, ensure_loaded
                 ensure_loaded()
                 if name in registry.REGISTRY:
-                    result = run_jarvis_tool(name, args)
+                    result = run_reo_tool(name, args)
                 else:
                     status = "error"
                     result = f"Unknown tool {name}."
@@ -1367,7 +1437,7 @@ def run_tool(name: str, args: dict) -> str:
         "duration_ms": duration_ms,
         "result": str(result)[:350],
     })
-    if len(TOOL_AUDIT_LOG) > 200:
+    if len(TOOL_AUDIT_LOG) > 1000:
         TOOL_AUDIT_LOG.pop(0)
 
     return str(result)

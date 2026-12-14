@@ -1691,9 +1691,9 @@ async function hudDeleteMemory(fact) {
 
 // ---- TOOLS CATALOG ENGINE ----
 async function loadTools() {
-  if (window.pywebview && pywebview.api && pywebview.api.get_jarvis_tools) {
+  if (window.pywebview && pywebview.api && pywebview.api.get_reo_tools) {
     try {
-      allToolsList = await pywebview.api.get_jarvis_tools();
+      allToolsList = await pywebview.api.get_reo_tools();
       const countEl = document.getElementById("nav-tools-count");
       if (countEl) countEl.textContent = allToolsList.length;
       const subEl = document.getElementById("tools-subtitle");

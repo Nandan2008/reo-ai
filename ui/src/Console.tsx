@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { Core } from './Core';
 import { classifyInput } from './dictation';
-import { Block, ClockBlock, EventStream, LoadChart, Markdown, NetWave, Num, Radar, VoiceOverlay } from './Hud';
+import { Block, Markdown, NetWave, Num, VoiceOverlay } from './Hud';
 import type { ApprovalRequest, Tier } from './protocol';
 import { send } from './socket';
 import { useHud, type ToolRow } from './store';
@@ -98,7 +98,7 @@ const EXAMPLES = ['What is using the most memory right now?', 'Open Notepad', 'S
 function Transcript({ onExample }: { onExample: (text: string) => void }) {
   const items = useHud((s) => s.transcript);
   const hotkey = useHud((s) => s.hotkeys.summon);
-  const assistantName = useHud((s) => s.settings?.assistant_name)?.replace(/\./g, '') || 'Jarvis';
+  const assistantName = useHud((s) => s.settings?.assistant_name)?.replace(/\./g, '') || 'Reo';
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   useLayoutEffect(() => {
@@ -160,7 +160,7 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
   }, [busy, disarm, online, setDraft]);
 
   useEffect(() => { if (online) ref.current?.focus(); }, [focusTick, online]); // disabled inputs cannot take focus
-  // A command spoken after the wake word ("Jarvis, open Chrome") is sent straight away; if Jarvis is busy
+  // A command spoken after the wake word ("Reo, open Chrome") is sent straight away; if Reo is busy
   // or offline it is left in the bar for the user instead of being lost.
   const voiceCommand = useHud((s) => s.voiceCommand);
   const handledVoice = useRef(0);
@@ -310,7 +310,7 @@ function Activity() {
   );
 }
 
-// ---- Model bench: the cloud models Jarvis tested, fastest first --------------------------------------
+// ---- Model bench: the cloud models Reo tested, fastest first --------------------------------------
 
 function ModelBench() {
   const provider = useHud((s) => s.providers.find((p) => p.state === 'ok' && p.auto && p.bench.length > 0));
@@ -347,29 +347,28 @@ export function Console() {
   const hearing = useHud((s) => s.voice.active);
   return (
     <div className="console">
-      <aside className="col col--left" aria-label="System">
-        <Vitals />
-        <Block title="Load · 60 s" delay={240}><LoadChart /></Block>
-        <Block title="Event stream" className="block--grow" delay={300}><EventStream /></Block>
-      </aside>
-
-      <main className={`stage${hasHistory ? ' stage--talking' : ''}${hearing ? ' stage--hearing' : ''}`} aria-label="Console">
-        <div className="stage__top">
-          <Core listening={listening} compact={hasHistory} />
-          {hearing ? <VoiceOverlay /> : <LinkCard compact={hasHistory} />}
-          <button className="btn btn--ghost stage__new" disabled={!hasHistory || busy} onClick={() => send({ type: 'conversation.new' })}>
-            <Plus size={14} aria-hidden="true" /> New
+      <aside className="col col--left transmission-panel" aria-label="Transmission log">
+        <div className="transmission-panel__head">
+          <span className="block__title"><i aria-hidden="true" />Transmission log</span>
+          <button className="btn btn--ghost transmission-panel__new" disabled={!hasHistory || busy} onClick={() => send({ type: 'conversation.new' })}>
+            <Plus size={12} aria-hidden="true" /> New
           </button>
         </div>
         <Transcript onExample={(t) => { setDraft(t); document.getElementById('command-input')?.focus(); }} />
         <CommandBar draft={draft} setDraft={setDraft} onListening={setListening} />
+      </aside>
+
+      <main className={`stage${hasHistory ? ' stage--talking' : ''}${hearing ? ' stage--hearing' : ''}`} aria-label="Arc Reactor Core">
+        <Core listening={listening} compact={false} />
+        <div className="stage__readout">
+          {hearing ? <VoiceOverlay /> : <LinkCard compact />}
+          <Approvals />
+        </div>
       </main>
 
-      <aside className="col col--right" aria-label="Activity">
-        <Approvals />
-        <ClockBlock />
-        <Block title="Process radar" delay={240}><Radar /></Block>
-        <Block title="Net link" delay={330} aside={net ? `↓ ${rate(net.net_down_kbps)}  ↑ ${rate(net.net_up_kbps)}` : undefined}><NetWave /></Block>
+      <aside className="col col--right" aria-label="System telemetry and actions">
+        <Vitals />
+        <Block title="Net link" delay={240} aside={net ? `↓ ${rate(net.net_down_kbps)}  ↑ ${rate(net.net_up_kbps)}` : undefined}><NetWave /></Block>
         <ModelBench />
         <Activity />
       </aside>
