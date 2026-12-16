@@ -1115,7 +1115,7 @@ class ToolTable(unittest.TestCase):
                 self.assertIn(spec["name"], tools.FUNCTIONS)
 
     def test_every_runnable_tool_is_offered(self):
-        offered = {spec["name"] for spec in tools.TOOLS}
+        offered = {spec["name"] for spec in tools.EVERY_TOOL}
         for name in tools.FUNCTIONS:
             with self.subTest(tool=name):
                 self.assertIn(name, offered)
