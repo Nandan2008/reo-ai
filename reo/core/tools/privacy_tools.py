@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pydantic import Field
 
 from .. import host
+from ...platform import Unsupported, get_platform
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
@@ -142,34 +143,11 @@ class StartupArgs(Args):
 def _startup_programs() -> list[dict]:
     if host.IS_MAC:
         return host.mac.startup_items()
-    if not host.IS_WINDOWS:
-        raise host.unsupported("The startup audit")
-    import winreg
-
-    locations = [
-        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run"),
-        (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Run"),
-    ]
-    items = []
-    for hive, path in locations:
-        try:
-            key = winreg.OpenKey(hive, path)
-        except OSError:
-            continue
-        i = 0
-        while True:
-            try:
-                name, value, _ = winreg.EnumValue(key, i)
-                items.append({
-                    "name": name,
-                    "command": value[:300] if isinstance(value, str) else str(value)[:300],
-                    "scope": "user" if hive == winreg.HKEY_CURRENT_USER else "machine",
-                })
-                i += 1
-            except OSError:
-                break
-        winreg.CloseKey(key)
-    return items
+    plat = get_platform()
+    try:
+        return plat.startup_items()
+    except Unsupported as exc:
+        raise ToolError(str(exc)) from exc
 
 
 @tool("privacy_startup_audit",

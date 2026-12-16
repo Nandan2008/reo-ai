@@ -23,6 +23,12 @@ class UnsupportedPlatform:
     def list_windows(self) -> list[dict]:
         raise Unsupported("list_windows is not supported on this platform")
 
+    def list_windows_detailed(self) -> list[dict]:
+        raise Unsupported("list_windows_detailed is not supported on this platform")
+
+    def startup_items(self) -> list[dict]:
+        raise Unsupported("startup_items is not supported on this platform")
+
     def focus_window(self, window_id: int) -> None:
         raise Unsupported("focus_window is not supported on this platform")
 

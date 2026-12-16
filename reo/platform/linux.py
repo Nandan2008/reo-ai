@@ -37,6 +37,12 @@ class LinuxPlatform:
     def list_windows(self) -> list[dict]:
         raise Unsupported("list_windows requires xdotool/wmctrl runtime integration")
 
+    def list_windows_detailed(self) -> list[dict]:
+        raise Unsupported("list_windows_detailed requires xdotool/wmctrl runtime integration")
+
+    def startup_items(self) -> list[dict]:
+        raise Unsupported("startup_items not implemented on Linux adapter")
+
     def focus_window(self, window_id: int) -> None:
         raise Unsupported("focus_window requires xdotool/wmctrl runtime integration")
 

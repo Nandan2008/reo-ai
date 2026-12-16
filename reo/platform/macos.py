@@ -28,6 +28,12 @@ class MacOSPlatform:
     def list_windows(self) -> list[dict]:
         raise Unsupported("list_windows not implemented on macOS adapter")
 
+    def list_windows_detailed(self) -> list[dict]:
+        raise Unsupported("list_windows_detailed not implemented on macOS adapter")
+
+    def startup_items(self) -> list[dict]:
+        raise Unsupported("startup_items not implemented on macOS adapter")
+
     def focus_window(self, window_id: int) -> None:
         raise Unsupported("focus_window not implemented on macOS adapter")
 

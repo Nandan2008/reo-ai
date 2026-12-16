@@ -76,6 +76,72 @@ class WindowsPlatform:
         win32gui.EnumWindows(visit, None)
         return rows
 
+    def list_windows_detailed(self) -> list[dict]:
+        import psutil
+        import win32gui
+        import win32process
+
+        results: list[dict] = []
+
+        def _visitor(hwnd: int, _: object) -> bool:
+            if not win32gui.IsWindowVisible(hwnd):
+                return True
+            title = win32gui.GetWindowText(hwnd)
+            if not title:
+                return True
+            try:
+                rect = win32gui.GetWindowRect(hwnd)
+            except Exception:
+                rect = (0, 0, 0, 0)
+            try:
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                proc_name = psutil.Process(pid).name()
+            except Exception:
+                pid = 0
+                proc_name = ""
+            results.append({
+                "hwnd": hwnd,
+                "title": title,
+                "process": proc_name,
+                "pid": pid,
+                "rect": {"left": rect[0], "top": rect[1], "right": rect[2], "bottom": rect[3]},
+            })
+            return True
+
+        try:
+            win32gui.EnumWindows(_visitor, None)
+        except Exception:
+            pass
+        return results
+
+    def startup_items(self) -> list[dict]:
+        import winreg
+
+        locations = [
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Run"),
+        ]
+        items: list[dict] = []
+        for hive, path in locations:
+            try:
+                key = winreg.OpenKey(hive, path)
+            except OSError:
+                continue
+            i = 0
+            while True:
+                try:
+                    name, value, _ = winreg.EnumValue(key, i)
+                    items.append({
+                        "name": name,
+                        "command": value[:300] if isinstance(value, str) else str(value)[:300],
+                        "scope": "user" if hive == winreg.HKEY_CURRENT_USER else "machine",
+                    })
+                    i += 1
+                except OSError:
+                    break
+            winreg.CloseKey(key)
+        return items
+
     def focus_window(self, window_id: int) -> None:
         import ctypes
         import win32con

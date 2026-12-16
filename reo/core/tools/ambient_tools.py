@@ -10,8 +10,9 @@ from typing import Any
 from pydantic import Field
 
 from .. import host
+from ...platform import Capability, Unsupported, get_platform
 from ..policy import Tier
-from .registry import Args, tool
+from .registry import Args, ToolError, tool
 
 log = logging.getLogger(__name__)
 
@@ -33,43 +34,13 @@ def _enum_windows() -> list[dict[str, Any]]:
                 for n, w in enumerate(host.mac.visible_windows(), start=1)]
     if not host.IS_WINDOWS:
         raise host.unsupported("Window monitoring")
-    import psutil
-    import win32gui
-    import win32process
-
-    results: list[dict[str, Any]] = []
-
-    def _visitor(hwnd: int, _: object) -> bool:
-        if not win32gui.IsWindowVisible(hwnd):
-            return True
-        title = win32gui.GetWindowText(hwnd)
-        if not title:
-            return True
-        try:
-            rect = win32gui.GetWindowRect(hwnd)
-        except Exception:
-            rect = (0, 0, 0, 0)
-        try:
-            _, pid = win32process.GetWindowThreadProcessId(hwnd)
-            proc = psutil.Process(pid)
-            proc_name = proc.name()
-        except Exception:
-            pid = 0
-            proc_name = ""
-        results.append({
-            "hwnd": hwnd,
-            "title": title,
-            "process": proc_name,
-            "pid": pid,
-            "rect": {"left": rect[0], "top": rect[1], "right": rect[2], "bottom": rect[3]},
-        })
-        return True
-
+    plat = get_platform()
+    if Capability.WINDOW_CONTROL not in plat.capabilities():
+        raise ToolError(f"Window monitoring is unsupported on {plat.name}")
     try:
-        win32gui.EnumWindows(_visitor, None)
-    except Exception:
-        pass
-    return results
+        return plat.list_windows_detailed()
+    except Unsupported as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def _get_foreground() -> dict[str, Any] | None:
