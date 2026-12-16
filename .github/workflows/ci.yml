@@ -20,11 +20,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - name: Install Linux audio dependency (PortAudio + PulseAudio)
+      - name: Install Linux audio and Xvfb dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libportaudio2 pulseaudio
+          sudo apt-get install -y libportaudio2 pulseaudio xvfb
           pulseaudio --start --exit-idle-time=-1 || true
       - name: Install Python dependencies
         run: |
@@ -32,7 +32,13 @@ jobs:
           pip install -r requirements.txt
           pip install pytest
       - name: Run Python test suite
-        run: python -m pytest -q -m "not integration"
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a python -m pytest -q -m "not integration"
+          else
+            python -m pytest -q -m "not integration"
+          fi
+        shell: bash
 
   benchmark-smoke:
     runs-on: windows-latest
