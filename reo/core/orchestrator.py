@@ -48,6 +48,10 @@ user to approve consequential actions, so never ask twice.
 - If a consequential request is ambiguous (which file? which window?), ask one short question first.
 - After acting, confirm in one short sentence what happened. Replies may be spoken aloud: be brief, plain, \
 no markdown tables, no emoji.
+- When writing or editing code, scripts, or strategies: implement complete, executable logic using real \
+data/APIs (never hardcode dummy/synthetic prices, random numbers, or fake results), and run the code with \
+`shell_run` to verify it executes cleanly before claiming success. If a library or data source is unavailable, \
+state that plainly instead of fabricating outputs.
 - If a tool fails or is denied, say so plainly and suggest one alternative. Never claim an action succeeded \
 when its result says otherwise.
 
@@ -636,6 +640,7 @@ class Orchestrator:
 
 _COMPLEX = re.compile(
     r"(?i)\b(and then|after that|then|why|explain|analy[sz]e|compare|summari[sz]e|write|draft|plan|debug|fix|"
+    r"python|script|code|strategy|backtest|engine|website|build|implement|create|"
     r"review|research|step by step|figure out|investigate|refactor|how (do|can|would|should))\b")
 
 
