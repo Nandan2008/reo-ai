@@ -850,3 +850,4 @@ input:disabled { opacity: 0.5; }
 .memview__bulk { display: grid; gap: var(--s2); padding: var(--s3); border-radius: 10px; border: 1px solid var(--danger); background: var(--danger-wash); }
 .memview__bulk-row { display: flex; gap: var(--s2); align-items: center; }
 .memview__bulk-row input { flex: 1; max-width: 240px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--danger); background: var(--panel-solid); }
+.memview__viewport { max-height: 560px; overflow-y: auto; padding-right: 4px; }

@@ -15,6 +15,33 @@ const KINDS: { id: '' | MemoryKind; label: string }[] = [
   { id: 'session', label: 'Sessions' },
 ];
 
+export const VIRTUAL_THRESHOLD = 200;
+const ROW_HEIGHT = 88;
+const VIEWPORT_HEIGHT = 560;
+const OVERSCAN = 6;
+
+export function computeVirtualWindow(
+  total: number,
+  scrollTop: number,
+  viewportHeight = VIEWPORT_HEIGHT,
+  rowHeight = ROW_HEIGHT,
+  overscan = OVERSCAN,
+): { start: number; end: number; padTop: number; padBottom: number } {
+  if (total <= VIRTUAL_THRESHOLD) {
+    return { start: 0, end: total, padTop: 0, padBottom: 0 };
+  }
+  const firstVisible = Math.floor(Math.max(0, scrollTop) / rowHeight);
+  const visibleCount = Math.ceil(viewportHeight / rowHeight);
+  const start = Math.max(0, firstVisible - overscan);
+  const end = Math.min(total, firstVisible + visibleCount + overscan);
+  return {
+    start,
+    end,
+    padTop: start * rowHeight,
+    padBottom: Math.max(0, (total - end) * rowHeight),
+  };
+}
+
 export function MemoryView() {
   const memoryTick = useHud((s) => s.memoryTick);
   const [query, setQuery] = useState('');
@@ -31,7 +58,9 @@ export function MemoryView() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkConfirm, setBulkConfirm] = useState('');
+  const [scrollTop, setScrollTop] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const id = window.setTimeout(() => setDebouncedQuery(query), 200);
@@ -70,6 +99,14 @@ export function MemoryView() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [items, selectedIdx]);
+
+  useEffect(() => {
+    if (items.length <= VIRTUAL_THRESHOLD || !viewportRef.current) return;
+    const top = selectedIdx * ROW_HEIGHT;
+    const vp = viewportRef.current;
+    if (top < vp.scrollTop) vp.scrollTop = top;
+    else if (top + ROW_HEIGHT > vp.scrollTop + vp.clientHeight) vp.scrollTop = top + ROW_HEIGHT - vp.clientHeight;
+  }, [selectedIdx, items.length]);
 
   const handleDelete = async (id: string) => {
     const prev = items;
@@ -176,10 +213,17 @@ export function MemoryView() {
         <div className="empty">
           <p>No memories match your filter. Tell Reo something to remember, or clear your search.</p>
         </div>
-      ) : (
-        <ol className="memview__list">
-          {items.map((it, idx) => (
-            <li key={it.id} className={`memcard${idx === selectedIdx ? ' is-selected' : ''}`}>
+      ) : (() => {
+        const win = computeVirtualWindow(items.length, scrollTop);
+        const visible = items.slice(win.start, win.end);
+        return (
+          <div ref={viewportRef} className={items.length > VIRTUAL_THRESHOLD ? 'memview__viewport' : undefined}
+            onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+            <ol className="memview__list" style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
+              {visible.map((it, localIdx) => {
+                const idx = win.start + localIdx;
+                return (
+                  <li key={it.id} className={`memcard${idx === selectedIdx ? ' is-selected' : ''}`}>
               <input type="checkbox" checked={checkedIds.has(it.id)} onChange={() => toggleCheck(it.id)} aria-label={`Select memory ${it.id}`} />
               <div className="memcard__body">
                 <div className="memcard__meta">
@@ -217,9 +261,12 @@ export function MemoryView() {
                 )}
               </div>
             </li>
-          ))}
-        </ol>
-      )}
+                );
+              })}
+            </ol>
+          </div>
+        );
+      })()}
     </div>
   );
 }
