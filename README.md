@@ -18,6 +18,14 @@
 - **macOS / Linux:** Currently Windows-focused (Windows 10/11, Python 3.11+).
 - **Unattended destructive actions:** High-risk (`T3`) operations never execute silently without explicit approval.
 
+### Platform Support Matrix
+
+| OS | Status | Supported Capabilities |
+|---|---|---|
+| **Windows 10 / 11** | Full | App launch, window control, volume/media, screenshot, clipboard, trash, notifications, wake word |
+| **macOS** | Experimental | App launch, `open_path`, volume, notifications, `screencapture` (when available) |
+| **Linux (X11 / Wayland)** | Experimental | App launch, `xdg-open`, `pactl`/`wpctl` volume, `notify-send`, `grim`/`scrot` |
+
 ---
 
 A voice assistant that runs on your own Windows laptop. Hold a key, say

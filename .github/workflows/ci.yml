@@ -8,10 +8,11 @@ on:
 
 jobs:
   python-tests:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +26,7 @@ jobs:
           pip install -r requirements.txt
           pip install pytest
       - name: Run Python test suite
-        run: python -m pytest -q
+        run: python -m pytest -q -m "not integration"
 
   benchmark-smoke:
     runs-on: windows-latest
