@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import Field
 
 from .. import host
+from ...platform import Capability, Unsupported, get_platform
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
@@ -80,9 +81,11 @@ async def media_control(a: MediaArgs) -> dict:
     if host.IS_MAC:
         await asyncio.to_thread(host.mac.media_key, a.action)
         return {"sent": a.action}
-    if not host.IS_WINDOWS:
-        raise host.unsupported("Media keys")
-    vk = _VK[a.action]
-    ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
-    ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+    plat = get_platform()
+    if Capability.MEDIA_KEYS not in plat.capabilities():
+        return {"error": f"Media keys unsupported on {plat.name}"}
+    try:
+        await asyncio.to_thread(plat.media, a.action)  # type: ignore[arg-type]
+    except Unsupported as exc:
+        return {"error": str(exc)}
     return {"sent": a.action}

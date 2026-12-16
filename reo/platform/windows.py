@@ -48,8 +48,14 @@ class WindowsPlatform:
         )
         subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=False, capture_output=True)
 
-    def media(self, action: Literal["play", "pause", "next", "prev"]) -> None:
-        _ = action
+    def media(self, action: Literal["play", "pause", "next", "prev", "play_pause", "previous", "stop"]) -> None:
+        import ctypes
+        vk_map = {"play": 0xB3, "pause": 0xB3, "play_pause": 0xB3, "next": 0xB0, "prev": 0xB1, "previous": 0xB1, "stop": 0xB2}
+        vk = vk_map.get(action)
+        if vk is None:
+            raise Unsupported(f"Unknown media action: {action!r}")
+        ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
 
     def notify(self, title: str, body: str) -> None:
         _ = (title, body)
