@@ -6,7 +6,7 @@ import inspect
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, get_type_hints
+from typing import Any, Protocol, get_type_hints
 
 from pydantic import create_model
 
@@ -36,6 +36,11 @@ class PluginToolSpec:
     destructive: bool = False
     sensitive: bool = False
     tier: Tier | None = None
+    verify: Callable[[dict[str, Any], Any], bool | tuple[bool, str]] | None = None
+
+
+class PluginTransport(Protocol):
+    async def call(self, tool_name: str, args: dict[str, Any]) -> Any: ...
 
 
 class PluginContext:
@@ -84,6 +89,7 @@ def tool(
     destructive: bool = False,
     sensitive: bool = False,
     tier: Tier | None = None,
+    verify: Callable[[dict[str, Any], Any], bool | tuple[bool, str]] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Decorator to declare a Reo plugin tool inside ``setup(ctx)``."""
 
@@ -96,6 +102,7 @@ def tool(
             destructive=destructive,
             sensitive=sensitive or destructive,
             tier=tier,
+            verify=verify,
         )
         if _ACTIVE_CTX is not None:
             _ACTIVE_CTX.register(spec)

@@ -11,26 +11,50 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..core.errors import ToolError
 from ..core.policy import Tier
 from ..core.tools.registry import REGISTRY, Tool
-from .api import Permission, PluginContext, PluginError, PluginToolSpec, build_args_model, set_active_context
+from .api import Permission, PluginContext, PluginError, PluginToolSpec, PluginTransport, build_args_model, set_active_context
 from .manifest import parse_manifest
 from .registry import PLUGIN_REGISTRY, LoadedPlugin, PluginRegistry
+from .subprocess_transport import SubprocessTransport
 
 log = logging.getLogger(__name__)
 
 
-def _wrap_handler(spec: PluginToolSpec) -> Callable[[Any], Any]:
+def _run_verify(spec: PluginToolSpec, raw: dict[str, Any], result: Any) -> None:
+    if spec.verify is None:
+        return
+    verdict = spec.verify(raw, result)
+    if isinstance(verdict, tuple):
+        ok, reason = verdict[0], str(verdict[1])
+    else:
+        ok, reason = bool(verdict), "Plugin post-execution verification failed"
+    if not ok:
+        raise ToolError(reason)
+
+
+def _wrap_handler(spec: PluginToolSpec, transport: PluginTransport | None = None) -> Callable[[Any], Any]:
     async def handler(args: Any) -> Any:
         raw = args.model_dump() if hasattr(args, "model_dump") else dict(args)
-        if inspect.iscoroutinefunction(spec.fn):
-            return await spec.fn(**raw)
-        return await asyncio.to_thread(spec.fn, **raw)
+        if transport is not None:
+            result = await transport.call(spec.name, raw)
+        elif inspect.iscoroutinefunction(spec.fn):
+            result = await spec.fn(**raw)
+        else:
+            result = await asyncio.to_thread(spec.fn, **raw)
+        _run_verify(spec, raw, result)
+        return result
 
     return handler
 
 
-def _build_tool(plugin_name: str, spec: PluginToolSpec, granted: frozenset[Permission]) -> Tool:
+def _build_tool(
+    plugin_name: str,
+    spec: PluginToolSpec,
+    granted: frozenset[Permission],
+    transport: PluginTransport | None = None,
+) -> Tool:
     expected_prefix = f"{plugin_name}."
     if not spec.name.startswith(expected_prefix) or len(spec.name) <= len(expected_prefix):
         raise PluginError(f"Plugin tool {spec.name!r} must be namespaced as '{expected_prefix}<tool>'")
@@ -48,7 +72,7 @@ def _build_tool(plugin_name: str, spec: PluginToolSpec, granted: frozenset[Permi
         description=spec.description,
         args_model=args_model,
         tier=tier,
-        handler=_wrap_handler(spec),
+        handler=_wrap_handler(spec, transport=transport),
         summary=lambda a, s=spec.name: f"{s}",
         sensitive=spec.sensitive or spec.destructive,
     )
@@ -62,6 +86,8 @@ def load_plugin_file(
     registry: PluginRegistry | None = None,
     target_registry: dict[str, Tool] | None = None,
     speak_fn: Callable[[str], None] | None = None,
+    allow_inprocess: bool = True,
+    trusted: set[str] | None = None,
 ) -> LoadedPlugin | None:
     reg = PLUGIN_REGISTRY if registry is None else registry
     t_reg = REGISTRY if target_registry is None else target_registry
@@ -102,7 +128,9 @@ def load_plugin_file(
         finally:
             set_active_context(None)
 
-        tools = [_build_tool(manifest.name, ts, granted) for ts in ctx.tools]
+        use_subprocess = (not allow_inprocess) or (trusted is not None and manifest.name not in trusted)
+        transport = SubprocessTransport(path) if use_subprocess else None
+        tools = [_build_tool(manifest.name, ts, granted, transport=transport) for ts in ctx.tools]
         for t in tools:
             if t.name in t_reg:
                 raise PluginError(f"Tool name collision with existing tool: {t.name}")
@@ -129,6 +157,8 @@ def load_plugins(
     registry: PluginRegistry | None = None,
     target_registry: dict[str, Tool] | None = None,
     speak_fn: Callable[[str], None] | None = None,
+    allow_inprocess: bool = True,
+    trusted: set[str] | None = None,
 ) -> list[LoadedPlugin]:
     reg = PLUGIN_REGISTRY if registry is None else registry
     t_reg = REGISTRY if target_registry is None else target_registry
@@ -148,6 +178,8 @@ def load_plugins(
                 registry=reg,
                 target_registry=t_reg,
                 speak_fn=speak_fn,
+                allow_inprocess=allow_inprocess,
+                trusted=trusted,
             )
             if item is not None:
                 loaded.append(item)
