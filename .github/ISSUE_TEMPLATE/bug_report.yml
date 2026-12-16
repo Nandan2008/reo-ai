@@ -1,0 +1,35 @@
+name: Bug report
+description: Report a crash, tool error, voice issue, or UI bug in Reo
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly, including what you asked Reo to do.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Launch Reo
+        2. Run command / speak "..."
+        3. Observe error
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows version, Python version, and active model/provider
+      placeholder: "Windows 11, Python 3.12, Gemini / Groq / Ollama"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots (redact any API keys)
+      render: text

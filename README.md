@@ -1,4 +1,24 @@
-# reo
+# Reo — Autonomous Operating Assistant
+
+**Reo** is a local-first Windows desktop AI assistant with a **React + TypeScript Arc Reactor HUD**, a **FastAPI + WebSocket** core, **tiered tool safety (T0–T3)**, **multi-provider model routing**, and **local Ollama fallback (`reo-brain`)**.
+
+![Reo Arc Reactor HUD — Ion Azure](docs/assets/reo-hud-ion.png)
+
+*Switchable HUD themes (Ion Azure, Holographic Cyan, Sovereign Gold):*
+
+![Reo Arc Reactor HUD — Sovereign Gold](docs/assets/reo-hud-gold.png)
+
+### What Reo Does
+- **Arc Reactor HUD:** Live 3D holographic core, transmission log, quick-action chips, system telemetry, hardware status, net link waveform, and dedicated **Audit**, **Repair**, **Settings**, and **Runs** views.
+- **Safety-First Execution (T0–T3):** Observe (`T0`) and reversible (`T1`) actions run automatically; consequential (`T2`) and destructive (`T3`) actions require interactive user approval with exact arguments and timeout countdowns.
+- **Multi-Provider Routing & Local Fallback:** Benchmarks configured providers (Gemini, Groq, OpenRouter, NVIDIA, Ollama) and falls back to local models when offline or rate-limited.
+- **Voice, Vision & Automation:** Supports wake-word / hotkey voice input, local TTS, screen vision/OCR, Playwright browser automation, routines, timers, and background tasks.
+
+### What Reo Does Not Do (Yet)
+- **macOS / Linux:** Currently Windows-focused (Windows 10/11, Python 3.11+).
+- **Unattended destructive actions:** High-risk (`T3`) operations never execute silently without explicit approval.
+
+---
 
 A voice assistant that runs on your own Windows laptop. Hold a key, say
 something, and it answers out loud. It opens programs, searches the web,
@@ -1010,4 +1030,13 @@ Measured free-tier limits for `openai/gpt-oss-120b`: 30 requests a minute,
 - Reo mishears words: set REO_WHISPER_MODEL=small in .env (more accurate, slower).
 - Only ever speaking English? Set REO_LANGUAGE=en to skip even the first detection.
 - To switch providers (Gemini, OpenRouter, local Ollama), change LLM_BASE_URL / LLM_MODEL in .env. No code changes needed.
+
+## Contributing & Security
+
+- See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, test commands (`pytest -q` and `cd ui && npm test && npm run build`), and PR guidelines.
+- See [SECURITY.md](SECURITY.md) for vulnerability reporting and our loopback/redaction security model.
+
+## License
+
+Released under the [MIT License](LICENSE).
 
