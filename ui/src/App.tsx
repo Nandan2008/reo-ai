@@ -34,7 +34,7 @@ const THEMES = [
 
 function ThemeDots() {
   const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem('reo-theme') || 'ion'; } catch { return 'ion'; }
+    try { return localStorage.getItem('reo-theme') || 'sovereign'; } catch { return 'sovereign'; }
   });
   useEffect(() => {
     if (theme === 'ion') document.documentElement.removeAttribute('data-theme');
@@ -166,7 +166,9 @@ export function App() {
   useSpeech();
   useEffect(() => {
     const el = document.documentElement;
-    if (theme && theme !== 'ion') el.setAttribute('data-theme', theme);
+    const saved = (() => { try { return localStorage.getItem('reo-theme'); } catch { return null; } })();
+    const active = saved || theme || 'sovereign';
+    if (active !== 'ion') el.setAttribute('data-theme', active);
     else el.removeAttribute('data-theme');
   }, [theme]);
   useEffect(() => {
