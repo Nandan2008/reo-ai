@@ -60,6 +60,9 @@ class LinuxPlatform:
             raise Unsupported("xdg-open not found")
         subprocess.Popen(["xdg-open", path])
 
+    def run_platform_script(self, script: str, timeout: int = 15) -> tuple[int, str, str]:
+        raise Unsupported("Windows platform scripts are not supported on Linux")
+
     def get_volume(self) -> int:
         raise Unsupported("get_volume requires pactl/wpctl runtime parsing")
 

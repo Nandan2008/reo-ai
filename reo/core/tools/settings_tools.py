@@ -3,23 +3,25 @@
 from __future__ import annotations
 
 import asyncio
-import subprocess
+from types import SimpleNamespace
 
 from pydantic import Field
 
 from .. import host
+from ...platform import Unsupported, get_platform
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
 _CREATE_NO_WINDOW = host.NO_WINDOW
 
 
-def _ps(script: str, *, timeout: int = 15) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        capture_output=True, text=True, timeout=timeout,
-        creationflags=_CREATE_NO_WINDOW,
-    )
+def _ps(script: str, *, timeout: int = 15) -> SimpleNamespace:
+    plat = get_platform()
+    try:
+        rc, out, err = plat.run_platform_script(script, timeout=timeout)
+    except Unsupported as exc:
+        raise ToolError(str(exc)) from exc
+    return SimpleNamespace(returncode=rc, stdout=out, stderr=err)
 
 
 # -- brightness ----------------------------------------------------------------

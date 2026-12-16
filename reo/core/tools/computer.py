@@ -217,8 +217,11 @@ class _INPUT(ctypes.Structure):
 
 
 def _send(vk: int = 0, scan: int = 0, flags: int = 0) -> None:
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return
     inp = _INPUT(type=INPUT_KEYBOARD, u=_INPUTUNION(ki=_KEYBDINPUT(vk, scan, flags, 0, None)))
-    ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
+    windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
 
 
 def _type_unicode(text: str) -> None:

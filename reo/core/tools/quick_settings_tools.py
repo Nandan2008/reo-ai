@@ -8,20 +8,20 @@ import subprocess
 from pydantic import Field
 
 from .. import host
+from ...platform import Unsupported, get_platform
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
 
 def _ps(cmd: str, timeout: int = 10) -> str:
-    if not host.IS_WINDOWS:
-        raise host.unsupported("This quick setting")
-    r = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
-        capture_output=True, text=True, timeout=timeout,
-    )
-    if r.returncode != 0 and r.stderr.strip():
-        raise ToolError(f"PowerShell error: {r.stderr.strip()[:300]}")
-    return r.stdout.strip()
+    plat = get_platform()
+    try:
+        rc, out, err = plat.run_platform_script(cmd, timeout=timeout)
+    except Unsupported as exc:
+        raise ToolError(str(exc)) from exc
+    if rc != 0 and err:
+        raise ToolError(f"Platform script error: {err[:300]}")
+    return out
 
 
 class BrightnessGetArgs(Args):

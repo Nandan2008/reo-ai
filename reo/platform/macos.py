@@ -49,6 +49,9 @@ class MacOSPlatform:
     def open_path(self, path: str) -> None:
         subprocess.Popen(["open", path])
 
+    def run_platform_script(self, script: str, timeout: int = 15) -> tuple[int, str, str]:
+        raise Unsupported("Windows platform scripts are not supported on macOS")
+
     def get_volume(self) -> int:
         res = subprocess.run(
             ["osascript", "-e", "output volume of (get volume settings)"],

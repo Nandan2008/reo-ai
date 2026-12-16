@@ -181,6 +181,14 @@ class WindowsPlatform:
         else:
             raise Unsupported("os.startfile unavailable")
 
+    def run_platform_script(self, script: str, timeout: int = 15) -> tuple[int, str, str]:
+        no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, timeout=timeout, creationflags=no_win,
+        )
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+
     def get_volume(self) -> int:
         return 50
 

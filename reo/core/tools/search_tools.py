@@ -21,12 +21,16 @@ _SEARCH_PATHS = [
 ]
 
 
+from ...platform import Unsupported, get_platform
+
+
 def _run_ps(cmd: str, timeout: int = 15) -> str:
-    r = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
-        capture_output=True, text=True, timeout=timeout,
-    )
-    return r.stdout.strip()
+    plat = get_platform()
+    try:
+        _, out, _ = plat.run_platform_script(cmd, timeout=timeout)
+        return out
+    except Unsupported:
+        return ""
 
 
 def _search_everything(query: str, max_results: int) -> list[dict] | None:
