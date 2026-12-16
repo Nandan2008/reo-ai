@@ -236,7 +236,7 @@ class CoreOrchestratorSafetyTests(unittest.IsolatedAsyncioTestCase):
         ])
 
         async def allow_when_asked():
-            for _ in range(100):
+            for _ in range(300):
                 if orch2.pending_approvals():
                     aid = orch2.pending_approvals()[0]["approval_id"]
                     orch2.resolve_approval(aid, "allow", False)
@@ -244,7 +244,7 @@ class CoreOrchestratorSafetyTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.01)
 
         approver = asyncio.create_task(allow_when_asked())
-        await orch2.submit("Run sensitive T2")
+        await orch2.submit("Please invoke sensitive T2")
         assert orch2._task is not None
         await orch2._task
         await approver

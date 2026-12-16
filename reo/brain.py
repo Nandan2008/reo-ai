@@ -272,7 +272,7 @@ class Brain:
             messages=[{"role": "system",
                        "content": f"{SYSTEM} Today is {today}.{known}"}] + self.history,
             max_tokens=max_tokens_override or config.MAX_REPLY_TOKENS,
-            temperature=0.3,
+            temperature=0.2,
         )
         if with_tools:
             compact = (provider.name in ("ollama", "gemini", "generativelanguage")) or (os.getenv("REO_TIERED_TOOLS") == "1")

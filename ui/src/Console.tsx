@@ -37,19 +37,32 @@ const rate = (kbps: number) => (kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mb/s
 function Vitals() {
   const t = useHud((s) => s.telemetry);
   return (
-    <Block title="System vitals" delay={180}>
-      {!t ? (
-        <div className="skeleton-stack" aria-label="Waiting for sensors"><i /><i /><i /><i /></div>
-      ) : (
-        <div className="meters">
-          <Meter label="CPU" percent={t.cpu_percent} value={`${Math.round(t.cpu_percent)}%`} />
-          <Meter label="Memory" percent={t.ram_percent} value={`${t.ram_used_gb.toFixed(1)}/${t.ram_total_gb.toFixed(0)} GB`} />
-          <Meter label="GPU" percent={t.gpu?.percent ?? null} value={t.gpu ? `${Math.round(t.gpu.percent)}%${t.gpu.temp_c !== null ? ` ${t.gpu.temp_c}°C` : ''}` : ''} unavailable={t.gpu ? undefined : 'No sensor'} />
-          {t.gpu && <Meter label="VRAM" percent={(t.gpu.vram_used_gb / t.gpu.vram_total_gb) * 100} value={`${t.gpu.vram_used_gb.toFixed(1)}/${t.gpu.vram_total_gb.toFixed(0)} GB`} />}
-          {t.disks.map((d) => <Meter key={d.mount} label={`Disk ${d.mount}`} percent={d.percent} value={`${d.free_gb.toFixed(d.free_gb < 10 ? 1 : 0)} GB free`} />)}
-          {t.battery && <Meter label="Battery" percent={t.battery.percent} warn={t.battery.percent <= 20 && !t.battery.plugged} value={`${Math.round(t.battery.percent)}% ${t.battery.plugged ? 'AC' : 'DC'}`} />}
-        </div>
-      )}
+    <Block title="Hardware status" delay={180} aside="HOST">
+      <div className="meters">
+        <Meter label="CPU" percent={t ? t.cpu_percent : 0} value={t ? `${Math.round(t.cpu_percent)}%` : '—'} />
+        <Meter label="Memory" percent={t ? t.ram_percent : 0} value={t ? `${t.ram_used_gb.toFixed(1)}/${t.ram_total_gb.toFixed(0)} GB` : '—'} />
+        <Meter label="GPU" percent={t?.gpu?.percent ?? null} value={t?.gpu ? `${Math.round(t.gpu.percent)}%${t.gpu.temp_c !== null ? ` ${t.gpu.temp_c}°C` : ''}` : ''} unavailable={t ? (t.gpu ? undefined : 'No sensor') : '—'} />
+        {t?.gpu && <Meter label="VRAM" percent={(t.gpu.vram_used_gb / t.gpu.vram_total_gb) * 100} value={`${t.gpu.vram_used_gb.toFixed(1)}/${t.gpu.vram_total_gb.toFixed(0)} GB`} />}
+        {t ? t.disks.map((d) => <Meter key={d.mount} label={`Disk ${d.mount}`} percent={d.percent} value={`${d.free_gb.toFixed(d.free_gb < 10 ? 1 : 0)} GB free`} />)
+          : <Meter label="Disk" percent={0} value="—" />}
+        {t?.battery && <Meter label="Battery" percent={t.battery.percent} warn={t.battery.percent <= 20 && !t.battery.plugged} value={`${Math.round(t.battery.percent)}% ${t.battery.plugged ? 'AC' : 'DC'}`} />}
+      </div>
+    </Block>
+  );
+}
+
+function TelemetrySummary() {
+  const stats = useHud((s) => s.stats);
+  const providers = useHud((s) => s.providers);
+  const readyCount = providers.filter((p) => p.state === 'ok').length;
+  return (
+    <Block title="System telemetry" delay={140} aside="60HZ // LIVE">
+      <dl className="tgrid">
+        <div><dt>Requests</dt><dd><Num value={stats.runs} /></dd></div>
+        <div><dt>Tokens</dt><dd><Num value={stats.tokensIn + stats.tokensOut} /></dd></div>
+        <div><dt>Tool calls</dt><dd><Num value={stats.actions} /></dd></div>
+        <div><dt>Providers</dt><dd>{readyCount}/{providers.length || 0}</dd></div>
+      </dl>
     </Block>
   );
 }
@@ -93,9 +106,14 @@ function LinkCard({ compact }: { compact: boolean }) {
 
 // ---- Transcript ---------------------------------------------------------------------------------
 
-const EXAMPLES = ['What is using the most memory right now?', 'Open Notepad', 'Set the volume to 30 percent'];
+const QUICK_ACTIONS = [
+  { label: 'Time', prompt: 'What time is it?' },
+  { label: 'Stats', prompt: 'What is using the most memory right now?' },
+  { label: 'Notepad', prompt: 'Open Notepad' },
+  { label: 'Volume', prompt: 'Set the volume to 30 percent' },
+];
 
-function Transcript({ onExample }: { onExample: (text: string) => void }) {
+function Transcript() {
   const items = useHud((s) => s.transcript);
   const hotkey = useHud((s) => s.hotkeys.summon);
   const assistantName = useHud((s) => s.settings?.assistant_name)?.replace(/\./g, '') || 'Reo';
@@ -109,11 +127,9 @@ function Transcript({ onExample }: { onExample: (text: string) => void }) {
     <div className="transcript" ref={ref} role="log" aria-label="Conversation" tabIndex={0}
       onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
       {items.length === 0 ? (
-        <div className="empty empty--center">
-          <p>Press <kbd>{hotkey}</kbd> anywhere, then speak with Wispr Flow or type.</p>
-          <div className="examples">
-            {EXAMPLES.map((e) => <button key={e} className="chip" onClick={() => onExample(e)}>{e}</button>)}
-          </div>
+        <div className="msg msg--assistant">
+          <span className="label">{assistantName}</span>
+          <p>{assistantName} online. Press <kbd>{hotkey}</kbd> anywhere to speak, or type a command below.</p>
         </div>
       ) : items.map((it) => {
         if (it.kind === 'user') return <div key={it.id} className="msg msg--user"><span className="label">You</span><p>{it.text}</p></div>;
@@ -186,7 +202,7 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
       <ChevronRight size={18} aria-hidden="true" className="command__prompt" />
       <label className="sr-only" htmlFor="command-input">Command</label>
       <textarea id="command-input" ref={ref} rows={1} value={draft} disabled={!online}
-        placeholder={reason ?? 'Speak or type a command…'} autoComplete="off" spellCheck={false}
+        placeholder={reason ?? 'Type a prompt or command…'} autoComplete="off" spellCheck={false}
         onFocus={() => onListening(true)} onBlur={() => { onListening(false); disarm(); }}
         onChange={(e) => {
           const next = e.target.value;
@@ -354,7 +370,14 @@ export function Console() {
             <Plus size={12} aria-hidden="true" /> New
           </button>
         </div>
-        <Transcript onExample={(t) => { setDraft(t); document.getElementById('command-input')?.focus(); }} />
+        <Transcript />
+        <div className="quick-chips" aria-label="Quick prompts">
+          {QUICK_ACTIONS.map((q) => (
+            <button key={q.label} type="button" className="quick-chip" onClick={() => { setDraft(q.prompt); document.getElementById('command-input')?.focus(); }}>
+              {q.label}
+            </button>
+          ))}
+        </div>
         <CommandBar draft={draft} setDraft={setDraft} onListening={setListening} />
       </aside>
 
@@ -367,6 +390,7 @@ export function Console() {
       </main>
 
       <aside className="col col--right" aria-label="System telemetry and actions">
+        <TelemetrySummary />
         <Vitals />
         <Block title="Net link" delay={240} aside={net ? `↓ ${rate(net.net_down_kbps)}  ↑ ${rate(net.net_up_kbps)}` : undefined}><NetWave /></Block>
         <ModelBench />

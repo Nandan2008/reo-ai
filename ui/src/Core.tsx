@@ -50,7 +50,6 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const fmtRate = (kbps: number) => (kbps >= 1000 ? `${(kbps / 1000).toFixed(1)}M` : `${Math.round(kbps)}k`);
 
 /** The Core: a rotating particle sphere inside instrument rings. Motion encodes agent state; the ring
  *  markers and arcs show live CPU, memory, GPU and network readings. Nothing here is decorative data. */
@@ -81,11 +80,14 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const col = {
+    const readPalette = () => ({
       ion: hexToRgb(css('--ion')), bright: hexToRgb(css('--ion-bright')), amber: hexToRgb(css('--amber')),
       danger: hexToRgb(css('--danger')), ok: hexToRgb(css('--ok')), faint: hexToRgb(css('--text-faint')),
       line: css('--line-strong'), text: css('--text-dim'),
-    };
+    });
+    let col = readPalette();
+    const themeObs = new MutationObserver(() => { col = readPalette(); });
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     const cloud = buildCloud();
     const cur = { ...PROFILE.idle };
     const shown = { cpu: 0, ram: 0, gpu: 0 };
@@ -132,28 +134,29 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
       const stroke = (a: number, cc = rgb) => `rgba(${cc[0]},${cc[1]},${cc[2]},${a})`;
       const t = now / 1000;
 
-      // ---- crisp core aura & pinpoint starlight (no blurry fog) -----------------------------
-      const sphereR = R * 0.7 * cur.radius * ease * (1 + 0.08 * flare + 0.14 * voice);
+      // ---- volumetric holographic sphere & starfield ----------------------------------------
+      const sphereR = R * 0.72 * cur.radius * ease * (1 + 0.08 * flare + 0.14 * voice);
       const breathe = still ? 0.5 : 0.5 + 0.5 * Math.sin(t * (v === 'idle' ? 0.8 : 2.4));
       const boost = 1 + 0.9 * flare + 0.8 * voice;
-      const glow = ctx.createRadialGradient(c, c, 0, c, c, sphereR * 0.95);
-      glow.addColorStop(0, stroke(Math.min(0.65, 0.42 * cur.glow * boost), hot));
-      glow.addColorStop(0.35, stroke(Math.min(0.28, 0.14 * cur.glow * boost)));
+      const glow = ctx.createRadialGradient(c, c, 0, c, c, sphereR * 1.18);
+      glow.addColorStop(0, stroke(Math.min(0.75, 0.5 * cur.glow * boost), hot));
+      glow.addColorStop(0.28, stroke(Math.min(0.36, 0.22 * cur.glow * boost)));
+      glow.addColorStop(0.65, stroke(Math.min(0.14, 0.08 * cur.glow * boost)));
       glow.addColorStop(1, stroke(0));
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(c, c, sphereR * 0.95, 0, TAU);
+      ctx.arc(c, c, sphereR * 1.18, 0, TAU);
       ctx.fill();
 
-      // Sparse pinpoint starlight specks around the reactor
+      // Dense 3D rotating particle cloud & outer starfield dust
       ctx.globalCompositeOperation = 'lighter';
       const cosA = Math.cos(angle);
       const sinA = Math.sin(angle);
       const tilt = 0.38;
       const cosT = Math.cos(tilt);
       const sinT = Math.sin(tilt);
-      for (let i = 0; i < POINTS; i += 24) {
-        const rr = 0.78 + (cloud.r[i] * 0.42);
+      for (let i = 0; i < POINTS; i += 5) {
+        const rr = 0.52 + (cloud.r[i] * 0.68);
         const x0 = cloud.x[i] * rr;
         const y0 = cloud.y[i] * rr;
         const z0 = cloud.z[i] * rr;
@@ -162,27 +165,51 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
         const y2 = y0 * cosT - z1 * sinT;
         const z2 = y0 * sinT + z1 * cosT;
         const depth = (z2 + 1) / 2;
-        const px = c + x1 * sphereR * 1.15;
-        const py = c + y2 * sphereR * 1.15;
-        const twinkle = 0.4 + 0.6 * Math.sin(t * 1.9 + cloud.phase[i]);
-        const alpha = (0.35 + depth * 0.65) * cur.glow * twinkle;
-        const s = i % 72 === 0 ? 2 : 1.2;
-        ctx.fillStyle = i % 48 === 0 ? `rgba(255,255,255,${Math.min(1, alpha)})` : stroke(alpha, col.bright);
+        const px = c + x1 * sphereR * 1.16;
+        const py = c + y2 * sphereR * 1.16;
+        const twinkle = 0.35 + 0.65 * Math.sin(t * 2.1 + cloud.phase[i]);
+        const alpha = (0.14 + depth * 0.62) * cur.glow * twinkle;
+        const s = i % 35 === 0 ? 2.1 : i % 10 === 0 ? 1.4 : 0.9;
+        ctx.fillStyle = i % 25 === 0 ? `rgba(255,255,255,${Math.min(0.95, alpha)})` : stroke(alpha, col.bright);
         ctx.fillRect(px - s / 2, py - s / 2, s, s);
       }
 
-      // ---- razor-sharp concentric technical circuit rings ----------------------------------
+      // 3D spherical wireframe meridians & latitudes inside the containment sphere
+      const latAngles = [-0.62, -0.32, 0, 0.32, 0.62];
+      for (const lat of latAngles) {
+        const ly = Math.sin(lat) * sphereR * 0.92;
+        const lrx = Math.cos(lat) * sphereR * 0.92;
+        const lry = Math.max(2, lrx * 0.24);
+        ctx.strokeStyle = stroke((lat === 0 ? 0.34 : 0.16) * cur.glow * ease, col.bright);
+        ctx.lineWidth = lat === 0 ? 1.1 : 0.7;
+        ctx.beginPath();
+        ctx.ellipse(c, c + ly * 0.38, lrx, lry, 0, 0, TAU * ease);
+        ctx.stroke();
+      }
+      for (let m = 0; m < 6; m++) {
+        const ma = angle * 0.7 + (m / 6) * Math.PI;
+        const mrx = Math.max(2, Math.abs(Math.cos(ma)) * sphereR * 0.92);
+        ctx.strokeStyle = stroke(0.16 * cur.glow * ease, hot);
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        ctx.ellipse(c, c, mrx, sphereR * 0.92, 0, 0, TAU * ease);
+        ctx.stroke();
+      }
+
+      // ---- razor-sharp concentric holographic circuit rings & fine radial ticks -----------
       ctx.globalCompositeOperation = 'source-over';
       const circuitRings: [number, number[], number, number][] = [
-        [R * 0.65, [18, 6, 4, 6], 1.2, 0.55],
-        [R * 0.56, [30, 8, 8, 8], 1.5, 0.75],
-        [R * 0.46, [12, 5], 1.1, 0.5],
-        [R * 0.35, [22, 6, 4, 6], 1.6, 0.85],
+        [R * 0.68, [26, 6, 6, 6], 1.3, 0.65],
+        [R * 0.60, [14, 4, 3, 4], 1.0, 0.45],
+        [R * 0.52, [34, 8, 8, 8], 1.5, 0.78],
+        [R * 0.43, [10, 5], 1.0, 0.48],
+        [R * 0.34, [24, 6, 4, 6], 1.5, 0.85],
+        [R * 0.24, [12, 4], 1.2, 0.68],
       ];
       circuitRings.forEach(([rad, dash, lw, alpha], idx) => {
         ctx.save();
         ctx.translate(c, c);
-        ctx.rotate((idx % 2 === 0 ? ringA : ringB) * (0.28 + idx * 0.08));
+        ctx.rotate((idx % 2 === 0 ? ringA : ringB) * (0.24 + idx * 0.07));
         ctx.strokeStyle = stroke(alpha * cur.glow * ease, idx % 2 === 1 ? col.bright : hot);
         ctx.lineWidth = lw;
         ctx.setLineDash(dash);
@@ -193,76 +220,84 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
         ctx.restore();
       });
 
-      // 8 radial engineering spokes between inner containment and outer circuit ring
-      ctx.strokeStyle = stroke(0.28 * cur.glow * ease, col.bright);
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 8; i++) {
-        const a = ringA * 0.15 + (i / 8) * TAU;
+      // 36 fine inner micro-ticks + 12 radial engineering spokes
+      for (let i = 0; i < 36; i++) {
+        const a = ringB * 0.2 + (i / 36) * TAU;
+        const major = i % 3 === 0;
+        ctx.strokeStyle = stroke((major ? 0.45 : 0.22) * cur.glow * ease, col.bright);
+        ctx.lineWidth = major ? 1.1 : 0.7;
+        const r0 = R * (major ? 0.26 : 0.54);
+        const r1 = R * (major ? 0.68 : 0.60);
         ctx.beginPath();
-        ctx.moveTo(c + Math.cos(a) * (R * 0.24), c + Math.sin(a) * (R * 0.24));
-        ctx.lineTo(c + Math.cos(a) * (R * 0.65), c + Math.sin(a) * (R * 0.65));
+        ctx.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
+        ctx.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
         ctx.stroke();
       }
 
-      // ---- blazing sharp plasma core + horizontal flare + containment rings ----------------
-      const coreR = sphereR * 0.22;
-      const nucleus = ctx.createRadialGradient(c, c, 0, c, c, coreR * 1.45);
+      // ---- blazing sharp plasma core + anamorphic flare + containment rings ----------------
+      ctx.globalCompositeOperation = 'lighter';
+      const coreR = sphereR * 0.24;
+      const nucleus = ctx.createRadialGradient(c, c, 0, c, c, coreR * 1.7);
       nucleus.addColorStop(0, `rgba(255,255,255,${0.98 * cur.glow})`);
-      nucleus.addColorStop(0.32, `rgba(235,248,255,${0.92 * cur.glow})`);
-      nucleus.addColorStop(0.65, stroke(0.75 * cur.glow, hot));
+      nucleus.addColorStop(0.24, `rgba(240,250,255,${0.95 * cur.glow})`);
+      nucleus.addColorStop(0.55, stroke(0.75 * cur.glow, hot));
       nucleus.addColorStop(1, stroke(0));
       ctx.fillStyle = nucleus;
       ctx.beginPath();
-      ctx.arc(c, c, coreR * 1.45, 0, TAU);
+      ctx.arc(c, c, coreR * 1.7, 0, TAU);
       ctx.fill();
 
-      // Subtle horizontal anamorphic flare across the center core
-      const flareGrad = ctx.createLinearGradient(c - R * 0.48, c, c + R * 0.48, c);
+      // Anamorphic horizontal + subtle vertical cross flare across the core
+      const flareGrad = ctx.createLinearGradient(c - R * 0.55, c, c + R * 0.55, c);
       flareGrad.addColorStop(0, stroke(0));
-      flareGrad.addColorStop(0.5, `rgba(255,255,255,${0.55 * cur.glow * (0.8 + 0.2 * breathe)})`);
+      flareGrad.addColorStop(0.5, `rgba(255,255,255,${0.62 * cur.glow * (0.8 + 0.2 * breathe)})`);
       flareGrad.addColorStop(1, stroke(0));
       ctx.fillStyle = flareGrad;
-      ctx.fillRect(c - R * 0.48, c - 1, R * 0.96, 2);
+      ctx.fillRect(c - R * 0.55, c - 1, R * 1.1, 2);
 
+      ctx.globalCompositeOperation = 'source-over';
       ctx.strokeStyle = stroke(0.95 * cur.glow * ease, col.bright);
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.arc(c, c, R * 0.26, 0, TAU * ease);
       ctx.stroke();
-      ctx.strokeStyle = stroke(0.8 * cur.glow * ease, hot);
-      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = stroke(0.85 * cur.glow * ease, hot);
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(c, c, R * 0.17, 0, TAU * ease);
       ctx.stroke();
 
-      // ---- arc reactor coils & 3 tilted gyroscopic orbital rings ---------------------------
+      // ---- sleek segmented energy arcs & 4 tilted gyroscopic orbital rings -----------------
       const rInner = R * 0.74;
       const rDots = R * 0.86;
       const rOuter = R * 0.96;
-      const coilCount = 10;
-      const coilR = rInner - 1;
-      for (let i = 0; i < coilCount; i++) {
-        const a = ringA * 0.45 + (i / coilCount) * TAU;
-        ctx.save();
-        ctx.translate(c + Math.cos(a) * coilR, c + Math.sin(a) * coilR);
-        ctx.rotate(a);
-        ctx.fillStyle = stroke(0.92 * cur.glow * ease, hot);
-        ctx.strokeStyle = stroke(0.98 * ease, col.bright);
-        ctx.lineWidth = 1.2;
-        const cw = Math.max(8, R * 0.085);
-        const ch = Math.max(4, R * 0.042);
-        ctx.fillRect(-cw / 2, -ch / 2, cw, ch);
-        ctx.strokeRect(-cw / 2, -ch / 2, cw, ch);
-        ctx.restore();
+      ctx.globalCompositeOperation = 'lighter';
+      const segCount = 10;
+      const segSpan = (TAU / segCount) * 0.52;
+      for (let i = 0; i < segCount; i++) {
+        const a0 = ringA * 0.42 + (i / segCount) * TAU;
+        ctx.strokeStyle = stroke(0.68 * cur.glow * ease, i % 2 === 0 ? hot : col.bright);
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(c, c, rInner - 2, a0, a0 + segSpan * ease);
+        ctx.stroke();
+        // Luminous node dot at leading edge of alternate arc segments
+        if (i % 2 === 0) {
+          ctx.fillStyle = `rgba(255,255,255,${0.88 * cur.glow * ease})`;
+          ctx.beginPath();
+          ctx.arc(c + Math.cos(a0) * (rInner - 2), c + Math.sin(a0) * (rInner - 2), 1.8, 0, TAU);
+          ctx.fill();
+        }
       }
       const orbits: [number, number, number, number][] = [
-        [0.42, 0.34, 0.18, 0.65],
-        [-0.42, 0.34, -0.18, 0.65],
-        [0.12, 0.24, 0.28, 0.42],
+        [0.36, 0.31, 0.2, 0.78],
+        [-0.36, 0.31, -0.2, 0.78],
+        [0.14, 0.22, 0.3, 0.56],
+        [-0.58, 0.25, -0.14, 0.48],
       ];
       for (const [tiltAngle, ratio, speed, alpha] of orbits) {
         const rot = tiltAngle + ringB * speed;
-        const rx = rDots * 0.98;
+        const rx = rDots * 1.03;
         const ry = rDots * ratio;
         ctx.save();
         ctx.translate(c, c);
@@ -272,14 +307,21 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
         ctx.beginPath();
         ctx.ellipse(0, 0, rx, ry, 0, 0, TAU * ease);
         ctx.stroke();
+        // Bright sweeping arc streak along the orbit
+        const nodeA = t * (0.75 + Math.abs(speed)) + tiltAngle * 3;
+        ctx.strokeStyle = `rgba(255,255,255,${0.82 * cur.glow * ease})`;
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, nodeA - 0.38, nodeA);
+        ctx.stroke();
         // Bright orbital node traveling on the ellipse
-        const nodeA = t * (0.8 + Math.abs(speed)) + tiltAngle * 3;
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(Math.cos(nodeA) * rx, Math.sin(nodeA) * ry, 2.4, 0, TAU);
+        ctx.arc(Math.cos(nodeA) * rx, Math.sin(nodeA) * ry, 2.3, 0, TAU);
         ctx.fill();
         ctx.restore();
       }
+      ctx.globalCompositeOperation = 'source-over';
 
       // ---- rings ---------------------------------------------------------------------------
       ctx.lineCap = 'butt';
@@ -313,16 +355,17 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
         ctx.arc(c + Math.cos(a) * rDots, c + Math.sin(a) * rDots, big ? 1.6 : 0.9, 0, TAU);
         ctx.fill();
       }
-      // tick ring
-      for (let i = 0; i < 120; i++) {
-        const a = (i / 120) * TAU - Math.PI / 2;
-        const major = i % 10 === 0;
-        ctx.strokeStyle = stroke(major ? 0.9 : 0.3);
+      // ---- outer radial calibration ticks (cleanly spaced like original Reo HUD) ------------
+      for (let i = 0; i < 48; i++) {
+        const a = (i / 48) * TAU + ringA * 0.04;
+        const major = i % 4 === 0;
+        ctx.strokeStyle = stroke(major ? 0.88 : 0.35, major ? col.bright : hot);
         ctx.lineWidth = major ? 1.5 : 1;
-        const len = (major ? 9 : 4) * ease;
+        const rStart = rOuter + 6;
+        const len = (major ? 12 : 6) * ease;
         ctx.beginPath();
-        ctx.moveTo(c + Math.cos(a) * rOuter, c + Math.sin(a) * rOuter);
-        ctx.lineTo(c + Math.cos(a) * (rOuter + len), c + Math.sin(a) * (rOuter + len));
+        ctx.moveTo(c + Math.cos(a) * rStart, c + Math.sin(a) * rStart);
+        ctx.lineTo(c + Math.cos(a) * (rStart + len), c + Math.sin(a) * (rStart + len));
         ctx.stroke();
       }
 
@@ -343,29 +386,7 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
       loadArc(shown.cpu, Math.PI * 0.79, 1);
       loadArc(shown.ram, Math.PI * 0.21, -1);
 
-      // ---- ring markers with live readings --------------------------------------------------
-      ctx.font = `500 ${size < 300 ? 9 : 10}px "JetBrains Mono", monospace`;
-      ctx.textBaseline = 'middle';
-      const marker = (a: number, label: string, value: string, warn: boolean) => {
-        const x1 = c + Math.cos(a) * (rOuter + 12);
-        const y1 = c + Math.sin(a) * (rOuter + 12);
-        const right = Math.cos(a) >= 0;
-        ctx.fillStyle = warn ? stroke(1, col.amber) : stroke(1, hot);
-        ctx.fillRect(x1 - 3, y1 - 3, 6, 6);
-        ctx.globalAlpha = ease;
-        ctx.textAlign = right ? 'left' : 'right';
-        ctx.fillStyle = col.text;
-        ctx.fillText(label, x1 + (right ? 9 : -9), y1 - 6);
-        ctx.fillStyle = warn ? stroke(1, col.amber) : '#ffffff';
-        ctx.fillText(value, x1 + (right ? 9 : -9), y1 + 6);
-        ctx.globalAlpha = 1;
-      };
-      if (size >= 240) {
-        marker(Math.PI * 1.13, 'CPU', `${Math.round(shown.cpu)}%`, shown.cpu >= 85);
-        marker(Math.PI * 1.87, 'MEM', `${Math.round(shown.ram)}%`, shown.ram >= 85);
-        marker(Math.PI * 0.87, 'GPU', live.current.hasGpu ? `${Math.round(shown.gpu)}%` : 'N/A', shown.gpu >= 85);
-        marker(Math.PI * 0.13, 'NET', fmtRate(live.current.net), false);
-      }
+      // ---- clean perimeter (telemetry shown in right-hand System Vitals panel) --------------
 
       // ---- voice ring: bars around the sphere that follow the speaker's voice ----------------------
       if (flare > 0.02) {
@@ -422,7 +443,7 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
     window.addEventListener('focus', resume);
     document.addEventListener('visibilitychange', resume);
     raf = requestAnimationFrame(draw);
-    return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume); };
+    return () => { cancelAnimationFrame(raf); themeObs.disconnect(); document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume); };
   }, []);
 
   return (

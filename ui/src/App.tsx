@@ -24,13 +24,45 @@ const NAV: { id: View; label: string; icon: typeof Cog; key: string }[] = [
   { id: 'runs', label: 'Runs', icon: ListChecks, key: '5' },
 ];
 
+const THEMES = [
+  { id: 'ion', label: 'Ion Azure', color: '#38b6ff' },
+  { id: 'holographic', label: 'Holographic Cyan', color: '#00f0ff' },
+  { id: 'sovereign', label: 'Sovereign Gold', color: '#f2ca50' },
+] as const;
+
+function ThemeDots() {
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('reo-theme') || 'ion'; } catch { return 'ion'; }
+  });
+  useEffect(() => {
+    if (theme === 'ion') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('reo-theme', theme); } catch { /* ignore */ }
+  }, [theme]);
+  return (
+    <div className="theme-dots" role="group" aria-label="Theme">
+      {THEMES.map((t) => (
+        <button key={t.id} type="button" className={`theme-dot${theme === t.id ? ' is-active' : ''}`}
+          style={{ background: t.color }} title={t.label} aria-label={t.label} aria-pressed={theme === t.id}
+          onClick={() => setTheme(t.id)} />
+      ))}
+    </div>
+  );
+}
+
 function TopClock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
-  return <span className="titlebar__clock" aria-label="Current time">{now.toLocaleTimeString([], { hour12: false })}</span>;
+  const dateStr = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: '2-digit', year: 'numeric' }).toUpperCase();
+  return (
+    <div className="titlebar__timewrap" aria-label="Current time">
+      <span className="titlebar__clock">{now.toLocaleTimeString([], { hour12: false })}</span>
+      <span className="titlebar__date">{dateStr}</span>
+    </div>
+  );
 }
 
 function TitleBar() {
@@ -80,6 +112,7 @@ function TitleBar() {
             </button>
           )}
         </div>
+        <ThemeDots />
         <TopClock />
         {hasWindow && (
           <div className="winctl">
@@ -159,6 +192,17 @@ export function App() {
           {view === 'console' ? <Console /> : view === 'audit' ? <AuditView /> : view === 'repair' ? <RepairView /> : view === 'runs' ? <RunsView /> : <SettingsView />}
         </div>
       </div>
+      <footer className="statusbar" aria-label="Shortcuts">
+        <div className="statusbar__keys">
+          {NAV.map(({ id, label, key }) => (
+            <button key={id} className={`statusbar__key${view === id ? ' is-active' : ''}`} onClick={() => setView(id)}>
+              <kbd>{key}</kbd> {label}
+            </button>
+          ))}
+          <span><kbd>Ctrl+.</kbd> Stop</span>
+        </div>
+        <span className="statusbar__tag">AUTONOMOUS OPERATING ASSISTANT</span>
+      </footer>
     </div>
   );
 }
