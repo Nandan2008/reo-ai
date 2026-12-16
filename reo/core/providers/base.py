@@ -32,6 +32,7 @@ class ToolCall:
     name: str
     args: dict[str, Any]
     parse_error: str | None = None
+    extra: dict[str, Any] | None = None
 
 
 @dataclass

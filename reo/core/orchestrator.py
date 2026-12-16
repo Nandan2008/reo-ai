@@ -326,7 +326,8 @@ class Orchestrator:
                 assistant: dict[str, Any] = {"role": "assistant", "content": completion.text}
                 if completion.tool_calls:
                     assistant["tool_calls"] = [
-                        {"id": c.id, "name": c.name, "args": c.args} for c in completion.tool_calls
+                        {"id": c.id, "name": c.name, "args": c.args, **({"extra": c.extra} if c.extra else {})}
+                        for c in completion.tool_calls
                     ]
                 messages.append(assistant)
                 final_text = completion.text or final_text
@@ -426,7 +427,10 @@ class Orchestrator:
                      run.id, role, route.provider, secrets.redact(str(route.model)))
             assistant: dict[str, Any] = {"role": "assistant", "content": completion.text}
             if completion.tool_calls:
-                assistant["tool_calls"] = [{"id": c.id, "name": c.name, "args": c.args} for c in completion.tool_calls]
+                assistant["tool_calls"] = [
+                    {"id": c.id, "name": c.name, "args": c.args, **({"extra": c.extra} if c.extra else {})}
+                    for c in completion.tool_calls
+                ]
             if completion.raw is not None:
                 assistant["raw"] = {route.provider: completion.raw}
             messages.append(assistant)

@@ -29,11 +29,17 @@ def _to_wire(system: str, messages: list[Message]) -> list[dict[str, Any]]:
         elif role == "assistant":
             item: dict[str, Any] = {"role": "assistant", "content": m.get("content") or None}
             if m.get("tool_calls"):
-                item["tool_calls"] = [
-                    {"id": c["id"], "type": "function",
-                     "function": {"name": c["name"], "arguments": json.dumps(c["args"])}}
-                    for c in m["tool_calls"]
-                ]
+                tc_wire: list[dict[str, Any]] = []
+                for c in m["tool_calls"]:
+                    entry: dict[str, Any] = {
+                        "id": c["id"],
+                        "type": "function",
+                        "function": {"name": c["name"], "arguments": json.dumps(c["args"])},
+                    }
+                    if c.get("extra"):
+                        entry["extra_content"] = c["extra"]
+                    tc_wire.append(entry)
+                item["tool_calls"] = tc_wire
             if item["content"] is None and "tool_calls" not in item:
                 item["content"] = ""
             wire.append(item)
@@ -107,7 +113,7 @@ class OpenAICompatProvider:
                 for t in tools
             ]
         text_parts: list[str] = []
-        calls: dict[int, dict[str, str]] = {}
+        calls: dict[int, dict[str, Any]] = {}
         finish = None
         usage_in = usage_out = 0
         try:
@@ -126,13 +132,16 @@ class OpenAICompatProvider:
                     text_parts.append(delta.content)
                     yield TextDelta(delta.content)
                 for tc in delta.tool_calls or []:
-                    slot = calls.setdefault(tc.index or 0, {"id": "", "name": "", "args": ""})
+                    slot = calls.setdefault(tc.index or 0, {"id": "", "name": "", "args": "", "extra": None})
                     if tc.id:
                         slot["id"] = tc.id
                     if tc.function and tc.function.name:
                         slot["name"] = tc.function.name
                     if tc.function and tc.function.arguments:
                         slot["args"] += tc.function.arguments
+                    tc_extra = getattr(tc, "model_extra", None) or {}
+                    if isinstance(tc_extra, dict) and tc_extra.get("extra_content"):
+                        slot["extra"] = tc_extra["extra_content"]
         except openai.OpenAIError as exc:
             raise _translate(exc, self.spec.label) from exc
         except httpx.HTTPError as exc:
@@ -153,7 +162,7 @@ class OpenAICompatProvider:
                     err = "arguments must be a JSON object"
             except json.JSONDecodeError as exc:
                 err = f"arguments were not valid JSON ({exc.msg})"
-            tool_calls.append(ToolCall(slot["id"] or f"call_{idx}", slot["name"], args, err))
+            tool_calls.append(ToolCall(slot["id"] or f"call_{idx}", slot["name"], args, err, slot.get("extra")))
 
         stop = "tool_use" if tool_calls else ("max_tokens" if finish == "length" else "end")
         if finish == "content_filter":
