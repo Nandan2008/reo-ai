@@ -3,6 +3,7 @@ import { useHud } from './store';
 
 // The per-launch token arrives in the URL fragment (never sent to any server) and is kept for reloads.
 function readToken(): string | null {
+  if (typeof window === 'undefined') return null;
   const m = /[#&]t=([A-Za-z0-9_-]{16,128})/.exec(window.location.hash);
   if (m) {
     try { sessionStorage.setItem('reo.t', m[1]); } catch { /* storage may be unavailable */ }
