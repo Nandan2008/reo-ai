@@ -39,35 +39,26 @@ _VISION_PROBE_CACHE: tuple[float, tuple[str, str, str] | None] = (0.0, None)
 
 def _find_window_rect(window: str = "") -> tuple[int, str, tuple[int, int, int, int]] | None:
     """Locate hwnd, title, and (left, top, right, bottom) for the active or matching window."""
-    try:
-        import win32gui
-    except ImportError:
-        return None
+    from .platform import Capability, get_platform
 
+    plat = get_platform()
+    if plat.name != "windows" or Capability.WINDOW_CONTROL not in plat.capabilities():
+        return None
     target_q = (window or "").strip().lower()
     if not target_q:
-        hwnd = win32gui.GetForegroundWindow()
-        if not hwnd:
+        rect = plat.active_window_rect()
+        if not rect:
             return None
-        title = win32gui.GetWindowText(hwnd) or "Active Window"
-        rect = win32gui.GetWindowRect(hwnd)
-        return hwnd, title, rect
+        wins = plat.list_windows()
+        fg = next((w for w in wins if w.get("focused")), None)
+        return (int(fg["id"]) if fg else 0), (str(fg["title"]) if fg else "Active Window"), rect
 
-    matched: list[tuple[int, str]] = []
-
-    def _cb(hwnd: int, _: Any) -> None:
-        if not win32gui.IsWindowVisible(hwnd):
-            return
-        title = win32gui.GetWindowText(hwnd) or ""
-        if target_q in title.lower():
-            matched.append((hwnd, title))
-
-    win32gui.EnumWindows(_cb, None)
-    if not matched:
+    wins = plat.list_windows_detailed()
+    hit = next((w for w in wins if target_q in str(w.get("title", "")).lower()), None)
+    if not hit:
         return None
-    hwnd, title = matched[0]
-    rect = win32gui.GetWindowRect(hwnd)
-    return hwnd, title, rect
+    r = hit["rect"]
+    return int(hit["hwnd"]), str(hit["title"]), (int(r["left"]), int(r["top"]), int(r["right"]), int(r["bottom"]))
 
 
 def active_window_title(window: str = "") -> str:
@@ -81,8 +72,11 @@ def _capture_gdi(rect: tuple[int, int, int, int] | None = None) -> bytes | None:
         from PIL import Image
         import win32ui
 
-        user32 = ctypes.windll.user32
-        gdi32 = ctypes.windll.gdi32
+        windll = getattr(ctypes, "windll", None)
+        if windll is None:
+            return None
+        user32 = windll.user32
+        gdi32 = windll.gdi32
         if rect:
             left, top, right, bottom = rect
             w, h = max(1, right - left), max(1, bottom - top)
@@ -281,19 +275,16 @@ foreach ($line in $ocr.Lines) {
     words = $wordsOut
 } | ConvertTo-Json -Depth 4 -Compress
 """
-    env = os.environ.copy()
-    env["REO_OCR_IMG"] = image_path
-    proc = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=15,
-        creationflags=_NO_WINDOW,
-    )
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return {"engine": "winrt", "text": "", "lines": [], "words": [], "error": proc.stderr.strip()}
-    data = json.loads(proc.stdout.strip())
+    from .platform import Unsupported, get_platform
+
+    plat = get_platform()
+    try:
+        rc, out, err = plat.run_platform_script(ps, timeout=15, env={"REO_OCR_IMG": image_path})
+    except Unsupported as exc:
+        return {"engine": "winrt", "text": "", "lines": [], "words": [], "error": str(exc)}
+    if rc != 0 or not out:
+        return {"engine": "winrt", "text": "", "lines": [], "words": [], "error": err}
+    data = json.loads(out)
     lines = data.get("lines") or []
     if isinstance(lines, str):
         lines = [lines]
@@ -436,20 +427,17 @@ foreach ($n in $nodes) {
     elements = $out
 } | ConvertTo-Json -Depth 4 -Compress
 """
-    env = os.environ.copy()
-    env["REO_UIA_WINDOW"] = (window or "").strip()
-    env["REO_UIA_LIMIT"] = str(max(1, min(100, limit)))
+    from .platform import Unsupported, get_platform
+
+    plat = get_platform()
     try:
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-            env=env,
-            capture_output=True,
-            text=True,
+        rc, out, _ = plat.run_platform_script(
+            ps,
             timeout=8,
-            creationflags=_NO_WINDOW,
+            env={"REO_UIA_WINDOW": (window or "").strip(), "REO_UIA_LIMIT": str(max(1, min(100, limit)))},
         )
-        if proc.returncode == 0 and proc.stdout.strip():
-            data = json.loads(proc.stdout.strip())
+        if rc == 0 and out:
+            data = json.loads(out)
             elements = data.get("elements") or []
             if isinstance(elements, dict):
                 elements = [elements]

@@ -49,18 +49,12 @@ def _build_chime() -> bytes:
 
 
 def _tokens() -> list[Any]:
-    import win32com.client
-
-    found = []
-    for category_id in _CATEGORIES:
-        try:
-            category = win32com.client.Dispatch("SAPI.SpObjectTokenCategory")
-            category.SetId(category_id, False)
-            tokens = category.EnumerateTokens()
-            found.extend(tokens.Item(i) for i in range(tokens.Count))
-        except Exception:
-            log.debug("voice category unavailable: %s", category_id, exc_info=True)
-    return found
+    if not host.IS_WINDOWS:
+        return []
+    from ..platform import get_platform
+    plat = get_platform()
+    sapi_tokens = getattr(plat, "sapi_tokens", None)
+    return sapi_tokens(_CATEGORIES) if callable(sapi_tokens) else []
 
 
 def _describe(token: Any) -> dict[str, str]:
@@ -125,21 +119,11 @@ def _say(text: str, voice_name: str) -> None:
             if host.IS_MAC:
                 host.mac.speak(text, voice_name or default_voice())
             return
-        import pythoncom
-        import win32com.client
-
-        pythoncom.CoInitialize()
-        try:
-            voice = win32com.client.Dispatch("SAPI.SpVoice")
-            wanted = voice_name or default_voice()
-            if wanted:
-                for token in _tokens():
-                    if str(token.GetDescription()) == wanted:
-                        voice.Voice = token
-                        break
-            voice.Speak(text)
-        finally:
-            pythoncom.CoUninitialize()
+        from ..platform import get_platform
+        plat = get_platform()
+        sapi_speak = getattr(plat, "sapi_speak", None)
+        if callable(sapi_speak):
+            sapi_speak(text, voice_name or default_voice(), _CATEGORIES)
     except Exception:
         log.debug("spoken reply failed", exc_info=True)
     finally:

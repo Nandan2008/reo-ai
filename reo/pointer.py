@@ -21,8 +21,11 @@ def _show_ripple(x: int, y: int, size: int = 64) -> None:
     """A visual cyan halo/ring overlay on screen so the user can see what Reo is doing."""
     def run():
         try:
-            user32 = ctypes.windll.user32
-            gdi32 = ctypes.windll.gdi32
+            windll = getattr(ctypes, "windll", None)
+            if windll is None:
+                return
+            user32 = windll.user32
+            gdi32 = windll.gdi32
             WS_EX_TOPMOST = 0x8
             WS_EX_TRANSPARENT = 0x20
             WS_EX_LAYERED = 0x80000
@@ -107,7 +110,10 @@ def screen() -> tuple[int, int]:
     left of what the user meant.
     """
     try:
-        user32 = ctypes.windll.user32
+        windll = getattr(ctypes, "windll", None)
+        if windll is None:
+            return 0, 0
+        user32 = windll.user32
         user32.SetProcessDPIAware()
         return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
     except Exception:

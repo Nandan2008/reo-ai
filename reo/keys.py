@@ -40,19 +40,16 @@ Write-Output ('TYPED:' + $target.MainWindowTitle)
 
 
 def _powershell(script: str, env: dict = None) -> str:
-    import os
+    from .platform import Unsupported, get_platform
 
-    environment = dict(os.environ)
-    if env:
-        environment.update(env)
+    plat = get_platform()
     try:
-        done = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-            capture_output=True, text=True, timeout=TIMEOUT, env=environment,
-        )
+        _, out, err = plat.run_platform_script(script, timeout=TIMEOUT, env=env)
+    except Unsupported:
+        return ""
     except subprocess.TimeoutExpired:
         return "TIMEOUT"
-    return (done.stdout or done.stderr or "").strip()
+    return out or err
 
 
 def escape(text: str) -> str:

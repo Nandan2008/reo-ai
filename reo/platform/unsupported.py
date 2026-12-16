@@ -44,7 +44,7 @@ class UnsupportedPlatform:
     def open_path(self, path: str) -> None:
         raise Unsupported(f"open_path({path!r}) is not supported on this platform")
 
-    def run_platform_script(self, script: str, timeout: int = 15) -> tuple[int, str, str]:
+    def run_platform_script(self, script: str, timeout: int = 15, env: dict[str, str] | None = None) -> tuple[int, str, str]:
         raise Unsupported("Platform scripts are not supported on this OS")
 
     def get_volume(self) -> int:

@@ -141,15 +141,20 @@ def listing() -> str:
 
 
 def show(name: str) -> str:
-    """Open it with whatever Windows uses for that kind of file."""
+    """Open it with whatever the platform uses for that kind of file."""
+    from .platform import Capability, Unsupported, get_platform
+
     try:
         path = _inside(name)
     except ValueError as e:
         return str(e)
     if not path.is_file():
         return f"There is no {name} on the desk."
+    plat = get_platform()
+    if Capability.OPEN_PATH not in plat.capabilities():
+        return f"Opening files is unsupported on {plat.name}."
     try:
-        os.startfile(str(path))      # noqa: S606 - a file reo itself just wrote
-    except OSError as e:
+        plat.open_path(str(path))
+    except (Unsupported, OSError) as e:
         return f"Could not open it: {e}"
     return f"Opened {path.name}."

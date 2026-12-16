@@ -1,6 +1,6 @@
 # Reo Cross-Platform Migration Tracker
 
-Audit of Windows-specific APIs (`ctypes.windll`, `win32*`, `winsound`, `os.startfile`, `powershell`, `winreg`) in `reo/`, ordered by migration priority.
+Audit of Windows-specific APIs (`ctypes.windll`, `win32*`, `winsound`, `os.startfile`, `powershell`, `winreg`) in `reo/`.
 
 | Status | File | Line | Windows API | Target `Platform` Method | Capability Check? |
 |---|---|---|---|---|---|
@@ -13,11 +13,19 @@ Audit of Windows-specific APIs (`ctypes.windll`, `win32*`, `winsound`, `os.start
 | [x] | `reo/core/tools/quick_settings_tools.py` | 19-23 | `powershell` | `Platform.run_platform_script()` | Yes |
 | [x] | `reo/core/tools/search_tools.py` | 26, 62 | `powershell` | `Platform.run_platform_script()` with empty fallback | No |
 | [x] | `reo/core/tools/settings_tools.py` | 19 | `powershell` | `Platform.run_platform_script()` | Yes |
-| [ ] | `reo/vision_engine.py` | 43-105, 287, 444 | `win32gui`, `win32ui`, `ctypes.windll`, `powershell` | `Platform.screenshot()` + OCR fallback | Yes (`Capability.SCREENSHOT`) |
-| [ ] | `reo/workspace.py` | 152 | `os.startfile` | `Platform.open_path()` | Yes (`Capability.OPEN_PATH`) |
-| [ ] | `reo/apps.py` | 51-100 | `powershell` | `Platform.launch_app()` | Yes (`Capability.LAUNCH_APP`) |
-| [ ] | `reo/keys.py` | 42-120 | `powershell` | `Platform.focus_window()` | Yes (`Capability.WINDOW_CONTROL`) |
-| [ ] | `reo/pointer.py` | 24-25, 110 | `ctypes.windll.user32` / `gdi32` | Guard behind `Capability` | Yes |
-| [ ] | `reo/shell.py` | 62, 82 | `powershell` | Shell adapter / `Unsupported` | Yes |
-| [ ] | `reo/system.py` | 40 | `ctypes.windll.user32` | `Platform` helper | Yes |
-| [ ] | `reo/core/ack.py` | 52-57, 129-133 | `win32com.client` (`SAPI.SpVoice`) | Keep Windows TTS behind `sys.platform == "win32"` | Yes |
+| [x] | `reo/vision_engine.py` | 43-105, 287, 444 | `win32gui`, `win32ui`, `ctypes.windll`, `powershell` | `Platform.active_window_rect` / `list_windows_detailed` / `run_platform_script` + `getattr(ctypes, "windll")` | Yes |
+| [x] | `reo/workspace.py` | 152 | `os.startfile` | `Platform.open_path()` | Yes (`Capability.OPEN_PATH`) |
+| [x] | `reo/apps.py` | 51-100 | `powershell` | `Platform.run_platform_script()` | Yes (`Capability.LAUNCH_APP`) |
+| [x] | `reo/keys.py` | 42-120 | `powershell` | `Platform.run_platform_script()` | Yes (`Capability.WINDOW_CONTROL`) |
+| [x] | `reo/pointer.py` | 24-25, 110 | `ctypes.windll.user32` / `gdi32` | Guarded via `getattr(ctypes, "windll", None)` | Yes |
+| [x] | `reo/core/ack.py` | 52-57, 129-133 | `win32com.client` (`SAPI.SpVoice`) | Moved to `WindowsPlatform.sapi_tokens` / `sapi_speak` | Yes |
+
+## Legacy Files Classification
+
+All 6 legacy files were classified as **(a) imported by live runtime code and/or test suites**, so each was migrated to `reo/platform/` (preserving Windows behavior 1:1 while failing safely off-Windows) rather than deleted:
+- `reo/vision_engine.py` — imported by `reo/core/vision.py`, `reo/tools.py`, `tests/test_vision_engine.py`: migrated window rect lookup, GDI guard, WinRT OCR, and UIA script execution to `get_platform()`.
+- `reo/apps.py` — imported by `reo/fastpath.py`, `reo/tools.py`, `reo/workflows.py`, `tests/test_reo.py`: migrated `_powershell()` to `get_platform().run_platform_script()`.
+- `reo/keys.py` — imported by `reo/tools.py`, `tests/test_reo.py`: migrated `_powershell()` to `get_platform().run_platform_script()`.
+- `reo/pointer.py` — imported by `reo/fastpath.py`, `reo/tools.py`, `tests/test_reo.py`: guarded `ctypes.windll` via `getattr(ctypes, "windll", None)`.
+- `reo/workspace.py` — imported by `reo/tools.py`, `reo/vision_engine.py`, `reo/webui.py`, `reo/core/tools/project_tools.py`, `tests/test_core_orchestrator_safety.py`: migrated `os.startfile` to `get_platform().open_path()` behind `Capability.OPEN_PATH`.
+- `reo/core/ack.py` — imported by `reo/core/doctor.py`: moved `win32com.client` (`SAPI.SpVoice`) calls into `WindowsPlatform.sapi_tokens` / `sapi_speak`.

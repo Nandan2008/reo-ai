@@ -181,13 +181,46 @@ class WindowsPlatform:
         else:
             raise Unsupported("os.startfile unavailable")
 
-    def run_platform_script(self, script: str, timeout: int = 15) -> tuple[int, str, str]:
+    def run_platform_script(self, script: str, timeout: int = 15, env: dict[str, str] | None = None) -> tuple[int, str, str]:
         no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        merged_env = None
+        if env:
+            merged_env = os.environ.copy()
+            merged_env.update(env)
         r = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True, text=True, timeout=timeout, creationflags=no_win,
+            env=merged_env, encoding="utf-8", errors="replace",
         )
         return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+    def sapi_tokens(self, categories: tuple[str, ...]) -> list[object]:
+        import win32com.client
+        found = []
+        for category_id in categories:
+            try:
+                category = win32com.client.Dispatch("SAPI.SpObjectTokenCategory")
+                category.SetId(category_id, False)
+                tokens = category.EnumerateTokens()
+                found.extend(tokens.Item(i) for i in range(tokens.Count))
+            except Exception:
+                pass
+        return found
+
+    def sapi_speak(self, text: str, voice_name: str, categories: tuple[str, ...]) -> None:
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        try:
+            voice = win32com.client.Dispatch("SAPI.SpVoice")
+            if voice_name:
+                for token in self.sapi_tokens(categories):
+                    if str(token.GetDescription()) == voice_name:  # type: ignore[attr-defined]
+                        voice.Voice = token
+                        break
+            voice.Speak(text)
+        finally:
+            pythoncom.CoUninitialize()
 
     def get_volume(self) -> int:
         return 50

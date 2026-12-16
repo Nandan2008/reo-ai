@@ -49,23 +49,16 @@ Get-StartApps | Select-Object -ExpandProperty Name | Sort-Object
 
 
 def _powershell(script: str, env: dict = None) -> str:
-    import os
+    from .platform import Unsupported, get_platform
 
-    environment = dict(os.environ)
-    if env:
-        environment.update(env)
+    plat = get_platform()
     try:
-        done = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-            capture_output=True, text=True, timeout=TIMEOUT, env=environment,
-            # Without this the console code page decides, and reo read
-            # "µTorrent" back as "æTorrent" - which is then the name it
-            # would try to launch.
-            encoding="utf-8", errors="replace",
-        )
+        rc, out, err = plat.run_platform_script(script, timeout=TIMEOUT, env=env)
+    except Unsupported:
+        return ""
     except subprocess.TimeoutExpired:
         return "TIMEOUT"
-    return (done.stdout or done.stderr or "").strip()
+    return out if out else err
 
 
 def list_apps() -> str:
