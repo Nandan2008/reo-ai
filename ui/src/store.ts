@@ -3,7 +3,7 @@ import type {
   AgentState, ApprovalRequest, AuditItem, CalibrationItem, Fault, Integrations, ProviderStatus, Recovery, RunPage, ServerMessage, Settings, Telemetry, Tier, ToolStatus, VoiceTraining,
 } from './protocol';
 
-export type View = 'console' | 'audit' | 'repair' | 'settings' | 'runs';
+export type View = 'console' | 'memory' | 'audit' | 'repair' | 'settings' | 'runs';
 export type Conn = 'connecting' | 'online' | 'offline' | 'rejected';
 
 export type TranscriptItem =
@@ -76,6 +76,7 @@ export interface HudState {
   // A spoken request in progress: Reo heard its name and is listening until the user finishes.
   voice: { active: boolean; text: string; level: number; levels: number[]; startedAt: number; windowS: number };
   voiceCommand: { id: number; text: string } | null; // spoken after the wake word; the command bar sends it
+  memoryTick: number;
   setView: (v: View) => void;
   setConn: (c: Conn, attempt?: number) => void;
   setAuditLoading: () => void;
@@ -299,6 +300,8 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
         events: log(s, 'error', `fault · ${m.code}`),
       };
     }
+    case 'memory.updated' as ServerMessage['type']:
+      return { memoryTick: s.memoryTick + 1 };
     default:
       return {};
   }
@@ -316,6 +319,7 @@ export const initialState = {
   route: null,
   integrations: null,
   voiceCommand: null,
+  memoryTick: 0,
   calibration: { state: 'idle' as const, items: [] as CalibrationItem[] },
   selfheal: { faults: [] as Fault[], repairs: [] as Recovery[] },
   training: null,

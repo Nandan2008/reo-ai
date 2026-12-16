@@ -821,3 +821,32 @@ input:disabled { opacity: 0.5; }
 .ob-name-input:focus { border-color: var(--ion); outline: none; box-shadow: var(--glow); }
 .ob-name-preview { margin-top: var(--s3); font: 700 1.6rem/1 var(--font-display); letter-spacing: 0.12em; color: var(--ion);
   min-height: 2rem; }
+
+/* ---- memory viewer --------------------------------------------------------------------------- */
+.memview { display: flex; flex-direction: column; gap: var(--s4); max-width: 980px; margin: 0 auto; width: 100%; }
+.memview__actions { display: flex; align-items: center; gap: var(--s2); }
+.memview__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.memview__search {
+  flex: 1; min-width: 240px; display: flex; align-items: center; gap: var(--s2);
+  padding: 0 var(--s3); height: 36px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--panel);
+}
+.memview__search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font: 400 13px/1 var(--font-mono); }
+.memview__filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.memview__filters .chip.is-active { border-color: var(--ion); color: var(--ion-bright); background: var(--ion-wash); box-shadow: var(--glow); }
+.memview__list { display: grid; gap: var(--s2); }
+.memcard {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3); align-items: start;
+  padding: var(--s3) var(--s4); border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel); transition: border-color var(--fast);
+}
+.memcard:hover, .memcard.is-selected { border-color: var(--ion); }
+.memcard__body { display: grid; gap: 6px; min-width: 0; }
+.memcard__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font-size: 11px; }
+.memcard__content { font-size: 14px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.memcard__edit { display: flex; gap: var(--s2); align-items: center; }
+.memcard__edit input { flex: 1; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--ion); background: var(--panel-solid); }
+.memcard__ops { display: flex; gap: 6px; align-items: center; }
+.memview__bulk { display: grid; gap: var(--s2); padding: var(--s3); border-radius: 10px; border: 1px solid var(--danger); background: var(--danger-wash); }
+.memview__bulk-row { display: flex; gap: var(--s2); align-items: center; }
+.memview__bulk-row input { flex: 1; max-width: 240px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--danger); background: var(--panel-solid); }

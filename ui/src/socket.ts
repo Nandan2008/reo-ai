@@ -20,6 +20,10 @@ let attempt = 0;
 let timer: number | undefined;
 const token = readToken();
 
+export function getToken(): string | null {
+  return token;
+}
+
 export function connect(): void {
   const { setConn, apply } = useHud.getState();
   if (!token) { setConn('rejected'); return; }

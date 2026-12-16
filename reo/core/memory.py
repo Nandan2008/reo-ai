@@ -219,6 +219,95 @@ class MemoryStore:
                 extracted.append(mid)
         return extracted
 
+    def _normalize_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        raw_tags = d.get("tags", "[]")
+        if isinstance(raw_tags, str):
+            try:
+                d["tags"] = json.loads(raw_tags)
+            except json.JSONDecodeError:
+                d["tags"] = []
+        return d
+
+    def get(self, memory_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
+        return self._normalize_row(row) if row else None
+
+    def list_items(
+        self,
+        query: str = "",
+        type_: str | None = None,
+        tag: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(limit, 200))
+        offset = max(0, offset)
+        where_parts: list[str] = []
+        params: list[Any] = []
+        join_fts = ""
+        q = query.strip()
+        if q:
+            safe = "".join(c for c in q if c.isalnum() or c in " .-_")[:200].strip()
+            if safe:
+                join_fts = "JOIN memories_fts f ON f.rowid = m.rowid "
+                where_parts.append("memories_fts MATCH ?")
+                params.append(f'"{safe}"')
+            else:
+                where_parts.append("m.content LIKE ?")
+                params.append(f"%{q}%")
+        if type_:
+            where_parts.append("m.type = ?")
+            params.append(type_)
+        if tag:
+            where_parts.append("m.tags LIKE ?")
+            params.append(f'%"{tag}"%')
+        where = " WHERE " + " AND ".join(where_parts) if where_parts else ""
+        count_sql = f"SELECT COUNT(*) as n FROM memories m {join_fts}{where}"
+        list_sql = (
+            f"SELECT m.* FROM memories m {join_fts}{where} "
+            f"ORDER BY m.updated_at DESC, m.importance DESC LIMIT ? OFFSET ?"
+        )
+        with self._lock:
+            try:
+                total = int(self._db.execute(count_sql, params).fetchone()["n"])
+                rows = self._db.execute(list_sql, [*params, limit, offset]).fetchall()
+            except sqlite3.OperationalError:
+                # Fallback if FTS query syntax fails
+                fb_parts, fb_params = [], []
+                if q:
+                    fb_parts.append("content LIKE ?")
+                    fb_params.append(f"%{q}%")
+                if type_:
+                    fb_parts.append("type = ?")
+                    fb_params.append(type_)
+                if tag:
+                    fb_parts.append("tags LIKE ?")
+                    fb_params.append(f'%"{tag}"%')
+                fb_where = " WHERE " + " AND ".join(fb_parts) if fb_parts else ""
+                total = int(self._db.execute(f"SELECT COUNT(*) as n FROM memories{fb_where}", fb_params).fetchone()["n"])
+                rows = self._db.execute(
+                    f"SELECT * FROM memories{fb_where} ORDER BY updated_at DESC, importance DESC LIMIT ? OFFSET ?",
+                    [*fb_params, limit, offset],
+                ).fetchall()
+        return [self._normalize_row(r) for r in rows], total
+
+    def bulk_forget(self, memory_ids: list[str]) -> int:
+        ids = [mid for mid in memory_ids if isinstance(mid, str) and mid]
+        if not ids:
+            return 0
+        placeholders = ",".join("?" for _ in ids)
+        with self._lock:
+            cur = self._db.execute(f"DELETE FROM memories WHERE id IN ({placeholders})", ids)
+            self._db.execute(f"DELETE FROM review_queue WHERE memory_id IN ({placeholders})", ids)
+            return int(cur.rowcount)
+
+    def export_all(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM memories ORDER BY updated_at DESC").fetchall()
+        return [self._normalize_row(r) for r in rows]
+
     def stats(self) -> dict[str, Any]:
         with self._lock:
             total = self._db.execute("SELECT COUNT(*) as n FROM memories").fetchone()["n"]

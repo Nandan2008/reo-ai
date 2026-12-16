@@ -939,6 +939,9 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
 
     app = FastAPI(title="Reo core", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
+    from .api.memory_routes import create_memory_router
+    app.include_router(create_memory_router(hub, port))
+
     if DEV:
         app.add_middleware(CORSMiddleware, allow_origins=sorted(DEV_ORIGINS),
                            allow_methods=["GET"], allow_headers=["Authorization"])

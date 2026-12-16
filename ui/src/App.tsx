@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ClipboardList, ListChecks, Minus, Settings as Cog, Square, TerminalSquare, WifiOff, Wrench, X } from 'lucide-react';
+import { Brain, ClipboardList, ListChecks, Minus, Settings as Cog, Square, TerminalSquare, WifiOff, Wrench, X } from 'lucide-react';
 import { AuditView } from './Audit';
 import { Console } from './Console';
 import { Backdrop, Scramble } from './Hud';
@@ -10,6 +10,7 @@ import { RunsView } from './Runs';
 import { SettingsView } from './Settings';
 import { send } from './socket';
 import { useHud, type View } from './store';
+import { MemoryView } from './views/MemoryView';
 
 const STATE_TEXT: Record<AgentState, string> = {
   idle: 'Idle', thinking: 'Thinking', acting: 'Executing', awaiting_approval: 'Needs approval', error: 'Fault',
@@ -18,10 +19,11 @@ const PRIVACY_TEXT = { local: 'Local only', hybrid: 'Hybrid', cloud: 'Cloud' } a
 
 const NAV: { id: View; label: string; icon: typeof Cog; key: string }[] = [
   { id: 'console', label: 'Core', icon: TerminalSquare, key: '1' },
-  { id: 'audit', label: 'Audit', icon: ClipboardList, key: '2' },
-  { id: 'repair', label: 'Repair', icon: Wrench, key: '3' },
-  { id: 'settings', label: 'Settings', icon: Cog, key: '4' },
-  { id: 'runs', label: 'Runs', icon: ListChecks, key: '5' },
+  { id: 'memory', label: 'Memory', icon: Brain, key: '2' },
+  { id: 'audit', label: 'Audit', icon: ClipboardList, key: '3' },
+  { id: 'repair', label: 'Repair', icon: Wrench, key: '4' },
+  { id: 'settings', label: 'Settings', icon: Cog, key: '5' },
+  { id: 'runs', label: 'Runs', icon: ListChecks, key: '6' },
 ];
 
 const THEMES = [
@@ -189,7 +191,7 @@ export function App() {
       <ConnectionBanner />
       <div className="body">
         <div id="view-root" className="view-root" tabIndex={-1}>
-          {view === 'console' ? <Console /> : view === 'audit' ? <AuditView /> : view === 'repair' ? <RepairView /> : view === 'runs' ? <RunsView /> : <SettingsView />}
+          {view === 'console' ? <Console /> : view === 'memory' ? <MemoryView /> : view === 'audit' ? <AuditView /> : view === 'repair' ? <RepairView /> : view === 'runs' ? <RunsView /> : <SettingsView />}
         </div>
       </div>
       <footer className="statusbar" aria-label="Shortcuts">
