@@ -342,6 +342,8 @@ class Brain:
         for _ in range(len(self.pool)):
             index, provider = self.pool.current()
             try:
+                if max_tokens_override is None:
+                    return self._ask(provider, self._client(index, provider), with_tools)
                 return self._ask(provider, self._client(index, provider), with_tools, max_tokens_override=max_tokens_override)
             except (RateLimitError, APIConnectionError, APITimeoutError) as e:
                 self.pool.bench(index)

@@ -2249,16 +2249,24 @@ class ReosDesk(unittest.TestCase):
         self.assertIn("limit", said)
         self.assertFalse((self.home / "big.txt").exists())
 
+    def _fake_open_platform(self, opened):
+        from reo.platform import Capability
+        return mock.Mock(
+            name="fake-platform",
+            capabilities=lambda: frozenset({Capability.OPEN_PATH}),
+            open_path=lambda path: opened.append(path),
+        )
+
     def test_opening_something_that_is_not_there_does_not_launch_anything(self):
         opened = []
-        with mock.patch.object(workspace.os, "startfile", lambda path: opened.append(path)):
+        with mock.patch("reo.platform.get_platform", return_value=self._fake_open_platform(opened)):
             self.assertIn("no ghost.py", workspace.show("ghost.py"))
             self.assertEqual(opened, [])
 
     def test_opening_a_file_it_wrote(self):
         workspace.write("real.py", "x = 1")
         opened = []
-        with mock.patch.object(workspace.os, "startfile", lambda path: opened.append(path)):
+        with mock.patch("reo.platform.get_platform", return_value=self._fake_open_platform(opened)):
             self.assertIn("Opened real.py", workspace.show("real.py"))
         self.assertEqual(len(opened), 1)
 

@@ -10,7 +10,7 @@ python-dotenv==1.2.4
 pynput==1.8.2
 ddgs==9.16.1
 primp==2.0.1
-openwakeword==0.6.0
+openwakeword==0.6.0; python_version < "3.12" or sys_platform == "win32"
 pywebview==6.2.1
 pydantic==2.14.2
 keyring==25.7.0
