@@ -71,7 +71,7 @@ async def volume_set(a: VolumeSetArgs) -> dict:
         await asyncio.to_thread(_ps, nircmd)
     except Exception:
         ps_fallback = (
-            "Add-Type -TypeDefinition 'using System.Runtime.InteropServices; "
+            "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; "
             "public class Audio { [DllImport(\"winmm.dll\")] "
             "public static extern int waveOutSetVolume(IntPtr hwo, uint dwVolume); }'; "
             f"$v = [int]({a.level} * 655.35); "

@@ -46,15 +46,23 @@ def _volume(a: VolumeArgs) -> dict:
         return host.mac.volume(a.percent, a.change, a.mute)
     if not host.IS_WINDOWS:
         raise host.unsupported("Volume control")
-    vol = _endpoint()
-    current = round(vol.GetMasterVolumeLevelScalar() * 100)
-    target = a.percent if a.percent is not None else (current + a.change if a.change is not None else None)
-    if target is not None:
-        target = max(0, min(100, target))
-        vol.SetMasterVolumeLevelScalar(target / 100, None)
-    if a.mute is not None:
-        vol.SetMute(1 if a.mute else 0, None)
-    return {"volume_percent": round(vol.GetMasterVolumeLevelScalar() * 100), "muted": bool(vol.GetMute())}
+    try:
+        vol = _endpoint()
+        current = round(vol.GetMasterVolumeLevelScalar() * 100)
+        target = a.percent if a.percent is not None else (current + a.change if a.change is not None else None)
+        if target is not None:
+            target = max(0, min(100, target))
+            vol.SetMasterVolumeLevelScalar(target / 100, None)
+        if a.mute is not None:
+            vol.SetMute(1 if a.mute else 0, None)
+        return {"volume_percent": round(vol.GetMasterVolumeLevelScalar() * 100), "muted": bool(vol.GetMute())}
+    except ModuleNotFoundError:
+        if a.percent is None:
+            raise ToolError("Relative volume/mute requires pycaw; pass an explicit percent (0-100).")
+        target = max(0, min(100, a.percent))
+        plat = get_platform()
+        plat.set_volume(target)
+        return {"volume_percent": target, "muted": False}
 
 
 def _vol_summary(a: VolumeArgs) -> str:
