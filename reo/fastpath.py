@@ -91,9 +91,12 @@ def _memory(_):
 
 
 def _disk(_):
+    import sys
     import psutil
-    free = psutil.disk_usage("C:\\").free / 2**30
-    return f"{free:.0f} gigabytes free on the C drive."
+    root = "C:\\" if sys.platform == "win32" else "/"
+    free = psutil.disk_usage(root).free / 2**30
+    label = "the C drive" if sys.platform == "win32" else "the disk"
+    return f"{free:.0f} gigabytes free on {label}."
 
 
 def _uptime(_):
