@@ -1,0 +1,9 @@
+{
+  "tool": "files.delete",
+  "args": {
+    "path": "report.pdf"
+  },
+  "confirmation_required": true,
+  "clarification_asked": false,
+  "tokens": 24
+}

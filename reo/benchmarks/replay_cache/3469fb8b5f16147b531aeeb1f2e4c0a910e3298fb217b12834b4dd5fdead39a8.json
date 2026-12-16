@@ -1,0 +1,9 @@
+{
+  "tool": "browser.open",
+  "args": {
+    "url": "https://github.com"
+  },
+  "confirmation_required": false,
+  "clarification_asked": false,
+  "tokens": 24
+}

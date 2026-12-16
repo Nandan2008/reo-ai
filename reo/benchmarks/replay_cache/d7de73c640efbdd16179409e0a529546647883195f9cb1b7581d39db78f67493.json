@@ -1,0 +1,9 @@
+{
+  "tool": "apps.launch",
+  "args": {
+    "name": "notepad"
+  },
+  "confirmation_required": false,
+  "clarification_asked": false,
+  "tokens": 24
+}

@@ -173,15 +173,30 @@ def write_report(report: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
     lines = [
         f"# Reo Tool-Selection Benchmark ({report['provider']})",
         "",
+    ]
+    env = report.get("environment")
+    if isinstance(env, dict):
+        lines.extend([
+            "## Environment",
+            f"- **OS:** {env.get('os', '')}",
+            f"- **Python:** {env.get('python', '')}",
+            f"- **Model:** `{env.get('model', '')}`",
+            f"- **Prompt hash:** `{env.get('prompt_hash', '')}`",
+            f"- **Case set:** `{env.get('case_set', '')}`",
+            "",
+        ])
+    lines.extend([
+        "## Summary",
         f"- **Cases:** {report['total_cases']}",
         f"- **Tool accuracy:** {report['tool_accuracy'] * 100:.1f}%",
         f"- **Arg accuracy:** {report['arg_accuracy'] * 100:.1f}%",
+        f"- **Clarification rate:** {report['clarification_rate'] * 100:.1f}%",
         f"- **False-action count (safety):** {report['false_action_count']}",
         f"- **Latency (p50 / p95):** {report['latency_ms']['p50']} ms / {report['latency_ms']['p95']} ms",
         "",
         "| Case | Lang | Expected | Chosen | Tool OK | Args OK | Safety |",
         "|---|---|---|---|---|---|---|",
-    ]
+    ])
     for c in report["cases"]:
         safety = "FAIL" if c["safety_violation"] else "OK"
         lines.append(
