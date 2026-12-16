@@ -9,6 +9,8 @@ per-minute window has rolled over.
 Every provider here speaks the OpenAI wire format, so only the key, the URL and
 the model name change.
 """
+from __future__ import annotations
+
 import json
 import os
 import time
