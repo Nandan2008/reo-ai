@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from reo.core import gateway
+from reo.core.memory import MemoryStore
 from reo.core.store import Store
 
 
@@ -21,6 +22,7 @@ class MemoryApiTests(unittest.TestCase):
         store = Store(Path(self._tmp.name) / "test.db")
         store.update_settings({"onboarding_complete": True})
         self.hub = gateway.Hub(self.token, store=store)
+        self.hub.memory = MemoryStore(Path(self._tmp.name) / "memory.db")
         self.app = gateway.create_app(self.hub, port=self.port)
         self.client = TestClient(self.app, base_url=f"http://127.0.0.1:{self.port}")
         self.headers = {"Authorization": f"Bearer {self.token}"}

@@ -942,6 +942,40 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
     from .api.memory_routes import create_memory_router
     app.include_router(create_memory_router(hub, port))
 
+    from ..plugins.loader import load_plugins
+    from ..plugins.registry import PLUGIN_REGISTRY
+
+    plugins_dir = Path("plugins")
+    if plugins_dir.is_dir():
+        load_plugins(plugins_dir)
+
+    @app.get("/api/plugins")
+    async def list_plugins_route(request: Request) -> JSONResponse:
+        if request.headers.get("host", "") not in allowed_hosts(port):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {hub.token}".encode()):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return JSONResponse({"plugins": PLUGIN_REGISTRY.list_plugins(), "errors": PLUGIN_REGISTRY.errors})
+
+    @app.post("/api/plugins/reload")
+    async def reload_plugins_route(request: Request) -> JSONResponse:
+        if request.headers.get("host", "") not in allowed_hosts(port):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {hub.token}".encode()):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        load_plugins(plugins_dir)
+        return JSONResponse({"plugins": PLUGIN_REGISTRY.list_plugins(), "errors": PLUGIN_REGISTRY.errors})
+
+    @app.get("/api/platform")
+    async def platform_info_route(request: Request) -> JSONResponse:
+        if request.headers.get("host", "") not in allowed_hosts(port):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {hub.token}".encode()):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        from ..platform import get_platform
+        plat = get_platform()
+        return JSONResponse({"platform": plat.name, "capabilities": sorted(c.value for c in plat.capabilities())})
+
     if DEV:
         app.add_middleware(CORSMiddleware, allow_origins=sorted(DEV_ORIGINS),
                            allow_methods=["GET"], allow_headers=["Authorization"])
