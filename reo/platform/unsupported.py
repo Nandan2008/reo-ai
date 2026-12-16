@@ -17,6 +17,24 @@ class UnsupportedPlatform:
     def launch_app(self, target: str) -> None:
         raise Unsupported(f"launch_app({target!r}) is not supported on this platform")
 
+    def list_installed_apps(self) -> list[dict[str, str]]:
+        raise Unsupported("list_installed_apps is not supported on this platform")
+
+    def list_windows(self) -> list[dict]:
+        raise Unsupported("list_windows is not supported on this platform")
+
+    def focus_window(self, window_id: int) -> None:
+        raise Unsupported("focus_window is not supported on this platform")
+
+    def set_window_state(self, window_id: int, state: Literal["minimize", "maximize", "restore"]) -> None:
+        raise Unsupported("set_window_state is not supported on this platform")
+
+    def close_window(self, window_id: int) -> None:
+        raise Unsupported("close_window is not supported on this platform")
+
+    def active_window_rect(self) -> tuple[int, int, int, int] | None:
+        raise Unsupported("active_window_rect is not supported on this platform")
+
     def open_path(self, path: str) -> None:
         raise Unsupported(f"open_path({path!r}) is not supported on this platform")
 

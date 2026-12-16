@@ -31,6 +31,24 @@ class LinuxPlatform:
     def launch_app(self, target: str) -> None:
         subprocess.Popen([target])
 
+    def list_installed_apps(self) -> list[dict[str, str]]:
+        raise Unsupported("list_installed_apps not implemented on Linux adapter")
+
+    def list_windows(self) -> list[dict]:
+        raise Unsupported("list_windows requires xdotool/wmctrl runtime integration")
+
+    def focus_window(self, window_id: int) -> None:
+        raise Unsupported("focus_window requires xdotool/wmctrl runtime integration")
+
+    def set_window_state(self, window_id: int, state: Literal["minimize", "maximize", "restore"]) -> None:
+        raise Unsupported("set_window_state requires xdotool/wmctrl runtime integration")
+
+    def close_window(self, window_id: int) -> None:
+        raise Unsupported("close_window requires xdotool/wmctrl runtime integration")
+
+    def active_window_rect(self) -> tuple[int, int, int, int] | None:
+        return None
+
     def open_path(self, path: str) -> None:
         if not shutil.which("xdg-open"):
             raise Unsupported("xdg-open not found")

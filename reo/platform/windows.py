@@ -31,6 +31,84 @@ class WindowsPlatform:
     def launch_app(self, target: str) -> None:
         subprocess.Popen([target], shell=False)
 
+    def list_installed_apps(self) -> list[dict[str, str]]:
+        import json
+        no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            out = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                 "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress"],
+                capture_output=True, text=True, timeout=20, check=False, creationflags=no_win, encoding="utf-8", errors="replace",
+            )
+            data = json.loads(out.stdout or "[]")
+        except (subprocess.SubprocessError, OSError, json.JSONDecodeError) as exc:
+            raise Unsupported("Could not read the list of installed apps.") from exc
+        if isinstance(data, dict):
+            data = [data]
+        return [{"name": str(d["Name"]), "app_id": str(d["AppID"])} for d in data if d.get("Name") and d.get("AppID")]
+
+    def list_windows(self) -> list[dict]:
+        import psutil
+        import win32con
+        import win32gui
+        import win32process
+
+        rows: list[dict] = []
+        fg = win32gui.GetForegroundWindow()
+
+        def visit(hwnd: int, _: object) -> bool:
+            if not win32gui.IsWindowVisible(hwnd):
+                return True
+            title = win32gui.GetWindowText(hwnd)
+            if not title or win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOOLWINDOW:
+                return True
+            try:
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                proc = psutil.Process(pid).name()
+            except (psutil.Error, OSError):
+                proc = ""
+            if proc.lower() in ("textinputhost.exe", "applicationframehost.exe") and title in ("Windows Input Experience",):
+                return True
+            rows.append({"id": hwnd, "title": title, "process": proc, "minimized": bool(win32gui.IsIconic(hwnd)),
+                         "focused": hwnd == fg})
+            return True
+
+        win32gui.EnumWindows(visit, None)
+        return rows
+
+    def focus_window(self, window_id: int) -> None:
+        import ctypes
+        import win32con
+        import win32gui
+
+        if win32gui.IsIconic(window_id):
+            win32gui.ShowWindow(window_id, win32con.SW_RESTORE)
+        ctypes.windll.user32.keybd_event(0x12, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(0x12, 0, 2, 0)
+        try:
+            win32gui.SetForegroundWindow(window_id)
+        except win32gui.error as exc:
+            raise Unsupported("Windows refused to bring that window forward.") from exc
+
+    def set_window_state(self, window_id: int, state: Literal["minimize", "maximize", "restore"]) -> None:
+        import win32con
+        import win32gui
+
+        cmd = {"minimize": win32con.SW_MINIMIZE, "maximize": win32con.SW_MAXIMIZE, "restore": win32con.SW_RESTORE}[state]
+        win32gui.ShowWindow(window_id, cmd)
+
+    def close_window(self, window_id: int) -> None:
+        import win32con
+        import win32gui
+
+        win32gui.PostMessage(window_id, win32con.WM_CLOSE, 0, 0)
+
+    def active_window_rect(self) -> tuple[int, int, int, int] | None:
+        import win32gui
+
+        hwnd = win32gui.GetForegroundWindow()
+        return tuple(win32gui.GetWindowRect(hwnd))  # type: ignore[return-value]
+
     def open_path(self, path: str) -> None:
         if hasattr(os, "startfile"):
             os.startfile(path)  # type: ignore[attr-defined]

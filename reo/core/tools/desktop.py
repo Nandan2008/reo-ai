@@ -3,25 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-import ctypes
 import difflib
-import json
 import subprocess
 import time
 import webbrowser
 
-import psutil
 from pydantic import Field
 
 from .. import host
+from ...platform import Capability, Unsupported, get_platform
 from ..policy import Tier, normalise_web_url
 from .registry import Args, ToolError, tool
 from .system import NoArgs
-
-if host.IS_WINDOWS:
-    import win32con
-    import win32gui
-    import win32process
 
 # ---------------------------------------------------------------------------------------------
 # Installed apps (Windows: Start menu, including Store apps; macOS: the Applications folders)
@@ -40,20 +33,13 @@ def _load_apps() -> list[dict[str, str]]:
         apps = host.mac.list_apps()
         _apps_cache = (time.monotonic(), apps)
         return apps
-    if not host.IS_WINDOWS:
-        raise host.unsupported("Listing installed apps")
+    plat = get_platform()
+    if Capability.LAUNCH_APP not in plat.capabilities():
+        raise ToolError(f"Listing installed apps is unsupported on {plat.name}")
     try:
-        out = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-             "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress"],
-            capture_output=True, text=True, timeout=20, check=False, creationflags=_NO_WINDOW, encoding="utf-8", errors="replace",
-        )
-        data = json.loads(out.stdout or "[]")
-    except (subprocess.SubprocessError, OSError, json.JSONDecodeError) as exc:
-        raise ToolError("Could not read the list of installed apps.") from exc
-    if isinstance(data, dict):
-        data = [data]
-    apps = [{"name": str(d["Name"]), "app_id": str(d["AppID"])} for d in data if d.get("Name") and d.get("AppID")]
+        apps = plat.list_installed_apps()
+    except Unsupported as exc:
+        raise ToolError(str(exc)) from exc
     _apps_cache = (time.monotonic(), apps)
     return apps
 
@@ -120,30 +106,13 @@ def _windows() -> list[dict]:
     if host.IS_MAC:
         rows, _window_note = host.mac.list_windows()
         return rows
-    if not host.IS_WINDOWS:
-        raise host.unsupported("Window control")
-    rows: list[dict] = []
-    fg = win32gui.GetForegroundWindow()
-
-    def visit(hwnd: int, _: object) -> bool:
-        if not win32gui.IsWindowVisible(hwnd):
-            return True
-        title = win32gui.GetWindowText(hwnd)
-        if not title or win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOOLWINDOW:
-            return True
-        try:
-            _, pid = win32process.GetWindowThreadProcessId(hwnd)
-            proc = psutil.Process(pid).name()
-        except (psutil.Error, OSError):
-            proc = ""
-        if proc.lower() in ("textinputhost.exe", "applicationframehost.exe") and title in ("Windows Input Experience",):
-            return True
-        rows.append({"id": hwnd, "title": title, "process": proc, "minimized": bool(win32gui.IsIconic(hwnd)),
-                     "focused": hwnd == fg})
-        return True
-
-    win32gui.EnumWindows(visit, None)
-    return rows
+    plat = get_platform()
+    if Capability.WINDOW_CONTROL not in plat.capabilities():
+        raise ToolError(f"Window control is unsupported on {plat.name}")
+    try:
+        return plat.list_windows()
+    except Unsupported as exc:
+        raise ToolError(str(exc)) from exc
 
 
 @tool("windows_list", "List open top-level windows with their ids, titles and owning processes.", NoArgs, Tier.T0,
@@ -185,16 +154,13 @@ def _focus(a: WindowArgs) -> dict:
     if host.IS_MAC:
         host.mac.window_action(w, "focus")
         return {"focused": w["title"]}
-    hwnd = w["id"]
-    if win32gui.IsIconic(hwnd):
-        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-    # Windows only lets the foreground process hand over focus; a synthetic Alt tap satisfies that rule.
-    ctypes.windll.user32.keybd_event(0x12, 0, 0, 0)
-    ctypes.windll.user32.keybd_event(0x12, 0, 2, 0)
+    plat = get_platform()
+    if Capability.WINDOW_CONTROL not in plat.capabilities():
+        raise ToolError(f"Window control is unsupported on {plat.name}")
     try:
-        win32gui.SetForegroundWindow(hwnd)
-    except win32gui.error as exc:
-        raise ToolError("Windows refused to bring that window forward.") from exc
+        plat.focus_window(w["id"])
+    except Unsupported as exc:
+        raise ToolError(str(exc)) from exc
     return {"focused": w["title"]}
 
 
@@ -213,8 +179,13 @@ def _set_state(a: WindowStateArgs) -> dict:
     if host.IS_MAC:
         host.mac.window_action(w, a.state)
         return {"window": w["title"], "state": a.state}
-    cmd = {"minimize": win32con.SW_MINIMIZE, "maximize": win32con.SW_MAXIMIZE, "restore": win32con.SW_RESTORE}[a.state]
-    win32gui.ShowWindow(w["id"], cmd)
+    plat = get_platform()
+    if Capability.WINDOW_CONTROL not in plat.capabilities():
+        raise ToolError(f"Window control is unsupported on {plat.name}")
+    try:
+        plat.set_window_state(w["id"], a.state)  # type: ignore[arg-type]
+    except Unsupported as exc:
+        raise ToolError(str(exc)) from exc
     return {"window": w["title"], "state": a.state}
 
 
@@ -229,7 +200,13 @@ def _close(a: WindowArgs) -> dict:
     if host.IS_MAC:
         host.mac.window_action(w, "close")
         return {"close_requested": w["title"]}
-    win32gui.PostMessage(w["id"], win32con.WM_CLOSE, 0, 0)
+    plat = get_platform()
+    if Capability.WINDOW_CONTROL not in plat.capabilities():
+        raise ToolError(f"Window control is unsupported on {plat.name}")
+    try:
+        plat.close_window(w["id"])
+    except Unsupported as exc:
+        raise ToolError(str(exc)) from exc
     return {"close_requested": w["title"]}
 
 

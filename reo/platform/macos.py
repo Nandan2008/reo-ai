@@ -22,6 +22,24 @@ class MacOSPlatform:
     def launch_app(self, target: str) -> None:
         subprocess.Popen(["open", "-a", target])
 
+    def list_installed_apps(self) -> list[dict[str, str]]:
+        raise Unsupported("list_installed_apps not implemented on macOS adapter")
+
+    def list_windows(self) -> list[dict]:
+        raise Unsupported("list_windows not implemented on macOS adapter")
+
+    def focus_window(self, window_id: int) -> None:
+        raise Unsupported("focus_window not implemented on macOS adapter")
+
+    def set_window_state(self, window_id: int, state: Literal["minimize", "maximize", "restore"]) -> None:
+        raise Unsupported("set_window_state not implemented on macOS adapter")
+
+    def close_window(self, window_id: int) -> None:
+        raise Unsupported("close_window not implemented on macOS adapter")
+
+    def active_window_rect(self) -> tuple[int, int, int, int] | None:
+        return None
+
     def open_path(self, path: str) -> None:
         subprocess.Popen(["open", path])
 

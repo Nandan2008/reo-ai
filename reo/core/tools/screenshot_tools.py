@@ -11,6 +11,7 @@ from pydantic import Field
 
 from ..config import DATA_DIR
 from .. import host
+from ...platform import Capability, get_platform
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
@@ -51,13 +52,15 @@ def _capture(region: str) -> Path:
     path = _CLIPS_DIR / f"clip_{ts}.png"
 
     try:
-        if region == "active" and host.IS_WINDOWS:
-            import win32gui
-            hwnd = win32gui.GetForegroundWindow()
-            img = ImageGrab.grab(bbox=win32gui.GetWindowRect(hwnd))
-        elif region == "active" and host.IS_MAC:
+        if region == "active" and host.IS_MAC:
             rect = host.mac.window_rect()
             img = ImageGrab.grab(bbox=(rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3])) if rect else ImageGrab.grab()
+        elif region == "active":
+            plat = get_platform()
+            if Capability.SCREENSHOT not in plat.capabilities():
+                raise ToolError(f"Active window screenshot is unsupported on {plat.name}")
+            rect = plat.active_window_rect()
+            img = ImageGrab.grab(bbox=rect) if rect else ImageGrab.grab()
         else:
             img = ImageGrab.grab()
     except OSError as exc:  # macOS: screen capture not permitted
