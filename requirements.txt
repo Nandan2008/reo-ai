@@ -19,6 +19,7 @@ mss==10.2.0
 pillow==13.0.0
 pywin32==312; sys_platform == "win32"
 comtypes==1.4.17; sys_platform == "win32"
+pycaw>=20240210; sys_platform == "win32"
 pypdf==7.2.0
 python-docx==1.2.0
 openpyxl==3.1.5
