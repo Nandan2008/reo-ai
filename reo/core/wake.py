@@ -242,10 +242,10 @@ def _winmm_input_names() -> tuple[str, ...]:
 
 
 def _pick_input_device(sd: Any, prefer_bt: bool = True) -> tuple[int | None, str]:
-    """Prefer a connected Bluetooth headset/hands-free mic; otherwise use the system default input."""
-    if prefer_bt:
-        try:
-            devices = sd.query_devices()
+    """Prefer a connected Bluetooth headset/hands-free mic; otherwise use a non-Bluetooth/default input."""
+    try:
+        devices = sd.query_devices()
+        if prefer_bt:
             for idx, dev in enumerate(devices):
                 if int(dev.get("max_input_channels") or 0) <= 0:
                     continue
@@ -254,8 +254,22 @@ def _pick_input_device(sd: Any, prefer_bt: bool = True) -> tuple[int | None, str
                     continue
                 if any(hint in low for hint in _BT_MIC_HINTS):
                     return idx, str(dev["name"])[:80]
-        except Exception:
-            pass
+        else:
+            default = sd.query_devices(kind="input")
+            def_low = str(default.get("name") or "").lower()
+            if not any(hint in def_low for hint in _BT_MIC_HINTS):
+                return None, str(default["name"])[:80]
+            for idx, dev in enumerate(devices):
+                if int(dev.get("max_input_channels") or 0) <= 0:
+                    continue
+                low = str(dev.get("name") or "").lower()
+                if any(bad in low for bad in _NON_MIC_HINTS) or any(hint in low for hint in _BT_MIC_HINTS):
+                    continue
+                if "sound mapper" in low or "primary sound" in low:
+                    continue
+                return idx, str(dev["name"])[:80]
+    except Exception:
+        pass
     default = sd.query_devices(kind="input")
     return None, str(default["name"])[:80]
 
