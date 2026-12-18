@@ -195,12 +195,6 @@ def transcribe(stt: Any, pcm: Any) -> str:
                                      condition_on_previous_text=False, without_timestamps=True)
     kept = []
     for s in segments:
-        if float(getattr(s, "no_speech_prob", 0.0) or 0.0) > 0.6:
-            continue
-        if float(getattr(s, "avg_logprob", 0.0) or 0.0) < -1.0:
-            continue
-        if float(getattr(s, "compression_ratio", 0.0) or 0.0) > 2.4:
-            continue
         txt = s.text.strip()
         if txt:
             kept.append(txt)
@@ -280,7 +274,7 @@ class SpeechSegmenter:
     START_FRAMES = 2      # consecutive loud frames that begin an utterance
     END_FRAMES = 8        # 640 ms of quiet ends it
     MAX_FRAMES = 75       # 6 s cap
-    MIN_SPEECH_FRAMES = 3
+    MIN_SPEECH_FRAMES = 2
     PRE_ROLL = 4          # frames kept from before the start so the first consonant is not clipped
 
     def __init__(self) -> None:
@@ -294,7 +288,7 @@ class SpeechSegmenter:
 
     def threshold(self) -> float:
         # Low enough for a soft voice on a quiet laptop microphone; the noise floor adapts to the room.
-        return max(self.noise * 2.2, 45.0)
+        return max(self.noise * 2.2, 28.0)
 
     def frames_so_far(self) -> int:
         return len(self._frames) if self.active else 0
