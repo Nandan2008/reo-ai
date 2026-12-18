@@ -183,13 +183,25 @@ def transcribe(stt: Any, pcm: Any) -> str:
     import numpy as np
 
     audio = pcm.astype(np.float32)
-    audio = audio / max(1.0, float(np.abs(audio).max())) * 0.6
+    peak = float(np.abs(audio).max()) if len(audio) else 0.0
+    if peak < 60.0:
+        return ""
+    audio = audio / peak * 0.6
     # No prompt or hotwords: measured on base.en, either one makes the model treat a leading "Reo" as
     # already said and drop it ("Reo, good morning" -> "Good morning"), which defeats the wake word.
     beam = 5 if len(audio) < SAMPLE_RATE * 3 else 2  # short clips are cheap: search harder for the right words
-    segments, _info = stt.transcribe(audio, language="en", beam_size=beam, vad_filter=False,
+    segments, _info = stt.transcribe(audio, language="en", beam_size=beam, vad_filter=True,
                                      condition_on_previous_text=False, without_timestamps=True)
-    return " ".join(s.text.strip() for s in segments).strip()
+    kept = []
+    for s in segments:
+        if float(getattr(s, "no_speech_prob", 0.0) or 0.0) > 0.6:
+            continue
+        if float(getattr(s, "avg_logprob", 0.0) or 0.0) < -1.1:
+            continue
+        txt = s.text.strip()
+        if txt:
+            kept.append(txt)
+    return " ".join(kept).strip()
 
 
 class SpeechSegmenter:
@@ -212,7 +224,7 @@ class SpeechSegmenter:
 
     def threshold(self) -> float:
         # Low enough for a soft voice on a quiet laptop microphone; the noise floor adapts to the room.
-        return max(self.noise * 2.2, 22.0)
+        return max(self.noise * 2.2, 45.0)
 
     def frames_so_far(self) -> int:
         return len(self._frames) if self.active else 0
