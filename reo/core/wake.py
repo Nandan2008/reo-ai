@@ -241,20 +241,21 @@ def _winmm_input_names() -> tuple[str, ...]:
         return ()
 
 
-def _pick_input_device(sd: Any) -> tuple[int | None, str]:
+def _pick_input_device(sd: Any, prefer_bt: bool = True) -> tuple[int | None, str]:
     """Prefer a connected Bluetooth headset/hands-free mic; otherwise use the system default input."""
-    try:
-        devices = sd.query_devices()
-        for idx, dev in enumerate(devices):
-            if int(dev.get("max_input_channels") or 0) <= 0:
-                continue
-            low = str(dev.get("name") or "").lower()
-            if any(bad in low for bad in _NON_MIC_HINTS):
-                continue
-            if any(hint in low for hint in _BT_MIC_HINTS):
-                return idx, str(dev["name"])[:80]
-    except Exception:
-        pass
+    if prefer_bt:
+        try:
+            devices = sd.query_devices()
+            for idx, dev in enumerate(devices):
+                if int(dev.get("max_input_channels") or 0) <= 0:
+                    continue
+                low = str(dev.get("name") or "").lower()
+                if any(bad in low for bad in _NON_MIC_HINTS):
+                    continue
+                if any(hint in low for hint in _BT_MIC_HINTS):
+                    return idx, str(dev["name"])[:80]
+        except Exception:
+            pass
     default = sd.query_devices(kind="input")
     return None, str(default["name"])[:80]
 
@@ -723,11 +724,13 @@ class WakeListener:
             quiet_since = 0.0  # when the user last stopped speaking inside a listening window
             stats_at, win_peak, win_score, win_utts = time.monotonic(), 0, 0.0, self.utterances
             stream_failures = 0
+            prefer_bt = True
             while not stop.is_set():
                 winmm_devs = _winmm_input_names()
                 dev_check_at = time.monotonic()
+                loud_at = time.monotonic()
                 try:
-                    dev_idx, self.device = _pick_input_device(sd)
+                    dev_idx, self.device = _pick_input_device(sd, prefer_bt=prefer_bt)
                     try:
                         stream_ctx = sd.InputStream(device=dev_idx, samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=FRAME)
                     except Exception:
@@ -750,8 +753,14 @@ class WakeListener:
                                 cur_devs = _winmm_input_names()
                                 if cur_devs and cur_devs != winmm_devs:
                                     log.info("audio input devices changed; switching microphone")
+                                    prefer_bt = True
                                     reopen_audio = True
                                     break
+                            if dev_idx is not None and silent and not self.capturing:
+                                log.info("Bluetooth mic %s is silent; falling back to default microphone", self.device)
+                                prefer_bt = False
+                                reopen_audio = True
+                                break
                             rms_raw = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
                             self.level = max(min(1.0, rms_raw / 32768.0 * 12), self.level * 0.85)  # fast attack, slow release
                             raw_peak = int(np.abs(samples).max())
