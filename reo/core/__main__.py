@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 import logging.handlers
 import os
@@ -153,7 +154,7 @@ def main() -> None:
     def summon() -> None:
         bring_forward()
         hub.call_soon(lambda: hub.broadcast(msg("ui.focus", reason="hotkey")))
-        hub.call_soon(lambda: hub.wake.trigger_listen("hotkey"))
+        hub.call_soon(lambda: asyncio.to_thread(hub.wake.trigger_listen, "hotkey"))
 
     def kill() -> None:
         hub.call_soon(lambda: hub.orchestrator.cancel("Stopped by kill switch."))
