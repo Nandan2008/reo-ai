@@ -186,7 +186,6 @@ export function App() {
   return (
     <div className={`app app--${agent}`}>
       <Backdrop />
-      <div className="frame" aria-hidden="true"><i /><i /><i /><i /></div>
       <a className="skip" href="#view-root">Skip to content</a>
       <TitleBar />
       <ConnectionBanner />

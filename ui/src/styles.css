@@ -143,12 +143,6 @@ kbd {
   animation: scan 9s linear infinite;
 }
 .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; z-index: var(--z-backdrop); pointer-events: none; }
-.frame { position: absolute; inset: 44px 8px 8px 64px; z-index: var(--z-frame); pointer-events: none; }
-.frame i { position: absolute; width: 18px; height: 18px; border: 1px solid var(--ion); opacity: 0.8; }
-.frame i:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; }
-.frame i:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; }
-.frame i:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; }
-.frame i:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; }
 .titlebar, .banner, .body { position: relative; z-index: var(--z-content); }
 
 .titlebar {
@@ -595,8 +589,6 @@ input:disabled { opacity: 0.5; }
 /* state tint: the whole room shifts when Reo needs you or faults */
 .app--awaiting_approval::before { background: radial-gradient(ellipse 46% 52% at 50% 36%, rgba(200, 130, 30, 0.2), transparent 70%), linear-gradient(180deg, var(--void), var(--deep)); }
 .app--error::before { background: radial-gradient(ellipse 46% 52% at 50% 36%, rgba(200, 50, 70, 0.2), transparent 70%), linear-gradient(180deg, var(--void), var(--deep)); }
-.app--awaiting_approval .frame i { border-color: var(--amber); }
-.app--error .frame i { border-color: var(--danger); }
 
 @media (max-width: 1380px) {
   .titlebar__tag, .chip-s--quiet { display: none; }
@@ -618,7 +610,6 @@ input:disabled { opacity: 0.5; }
   .grid-form__wide { grid-column: auto; }
   .field--inline { grid-template-columns: 1fr; }
   .chips { display: none; }
-  .frame { display: none; }
 }
 
 /* ---- Mobile: bottom tab bar, full-width content ---- */
@@ -642,7 +633,6 @@ input:disabled { opacity: 0.5; }
   .titlebar__tag { display: none; }
   .wordmark { font-size: 12px; letter-spacing: 0.28em; }
   .chips { display: none; }
-  .frame { display: none; }
   .winctl { display: none; }
   .view { padding: var(--s4) var(--s3); }
   .settings > * { max-width: 100%; }
