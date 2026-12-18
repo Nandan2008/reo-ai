@@ -445,6 +445,12 @@ class WakeListener:
     def capturing(self) -> bool:
         return self._capture_until > 0
 
+    def trigger_listen(self, source: str = "hotkey") -> bool:
+        """Open a listening window on demand (e.g. from the global summon hotkey)."""
+        if self.state != "listening" or not self.capture_enabled:
+            return False
+        return self._fire_early(1.0, source)
+
     def _fire_early(self, score: float, source: str) -> bool:
         """The name was just heard. Wake at once and, in listening mode, open the window for the request."""
         with self._fire_lock:

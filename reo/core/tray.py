@@ -54,7 +54,7 @@ def login_command() -> str:
     """The command Windows runs at sign-in: no console window, and the HUD stays hidden until summoned."""
     exe = Path(sys.executable)
     windowless = exe.with_name("pythonw.exe")
-    return f'"{windowless if windowless.exists() else exe}" -m reo --background'
+    return f'"{windowless if windowless.exists() else exe}" -m reo.core --background'
 
 
 def starts_at_login() -> bool:
