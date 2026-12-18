@@ -103,8 +103,8 @@ def load_stt(name: str = STT_MODEL) -> Any:
 
 
 # Match Reo exactly by default. Voice calibration can add safe spellings for this user's accent.
-NAME_SPELLINGS = frozenset({"reo"})
-_SPLIT_NAMES = {"re": {"o"}}
+NAME_SPELLINGS = frozenset({"reo", "rio", "ryo", "riyo", "reoh", "leo"})
+_SPLIT_NAMES = {"re": {"o", "oh"}, "ri": {"o"}}
 _GREETINGS = frozenset({"hey", "hi", "hello", "ok", "okay", "yo", "hay", "a", "eh", "oh"})
 _WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
 
@@ -722,119 +722,127 @@ class WakeListener:
             partial_at = 0  # frame count at the last live-transcript refresh
             quiet_since = 0.0  # when the user last stopped speaking inside a listening window
             stats_at, win_peak, win_score, win_utts = time.monotonic(), 0, 0.0, self.utterances
+            stream_failures = 0
             while not stop.is_set():
                 winmm_devs = _winmm_input_names()
                 dev_check_at = time.monotonic()
                 try:
                     dev_idx, self.device = _pick_input_device(sd)
-                except Exception as exc:
-                    raise RuntimeError("No microphone was found.") from exc
-                try:
-                    stream_ctx = sd.InputStream(device=dev_idx, samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=FRAME)
-                except Exception:
-                    dev_idx, self.device = None, str(sd.query_devices(kind="input")["name"])[:80]
-                    stream_ctx = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=FRAME)
-                reopen_audio = False
-                with stream_ctx as stream:
-                    self._set("listening")
-                    log.info("wake word listening on %s", self.device)
-                    while not stop.is_set():
-                        frame, _overflowed = stream.read(FRAME)
-                        samples = np.squeeze(frame)
-                        ring.append(samples.copy())
-                        score = float(max(model.predict(samples).values()))
-                        self.last_score = score
-                        now = time.monotonic()
-                        if winmm_devs and not self.capturing and now - dev_check_at >= 4.0:
-                            dev_check_at = now
-                            cur_devs = _winmm_input_names()
-                            if cur_devs and cur_devs != winmm_devs:
-                                log.info("audio input devices changed; switching microphone")
-                                reopen_audio = True
-                                break
-                        rms_raw = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
-                        self.level = max(min(1.0, rms_raw / 32768.0 * 12), self.level * 0.85)  # fast attack, slow release
-                        raw_peak = int(np.abs(samples).max())
-                        win_peak, win_score = max(win_peak, raw_peak), max(win_score, score)
-                        if now - stats_at >= STATS_EVERY_S:
-                            # Numbers only — never audio or words. Lets a missed wake be diagnosed from the log.
-                            log.info("wake stats: loudest %d/32767, noise floor %.0f, best match %.2f, "
-                                     "utterances checked %d, wakes %d", win_peak, segmenter.noise, win_score,
-                                     self.utterances - win_utts, self.wakes)
-                            stats_at, win_peak, win_score, win_utts = now, 0, 0.0, self.utterances
-                        if raw_peak > SILENCE_PEAK:
-                            loud_at = now
-                        silent = now - loud_at > SILENCE_AFTER_S
-                        if silent != self.silent:
-                            self.silent = silent
-                            self._notify()
-                        if score >= self.peak_score or now - peak_at > 3.0:
-                            self.peak_score, peak_at = score, now
-                        busy = self._training is not None or self._calibration is not None
-                        capturing = self.capturing
-                        if capturing:
-                            if self.on_level:
-                                # A snappier meter than the status level: the live display follows the voice.
-                                self.on_level(min(1.0, rms_raw / 32768.0 * 14))
-                            if segmenter.active:
+                    try:
+                        stream_ctx = sd.InputStream(device=dev_idx, samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=FRAME)
+                    except Exception:
+                        dev_idx, self.device = None, str(sd.query_devices(kind="input")["name"])[:80]
+                        stream_ctx = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=FRAME)
+                    reopen_audio = False
+                    with stream_ctx as stream:
+                        stream_failures = 0
+                        self._set("listening")
+                        log.info("wake word listening on %s", self.device)
+                        while not stop.is_set():
+                            frame, _overflowed = stream.read(FRAME)
+                            samples = np.squeeze(frame)
+                            ring.append(samples.copy())
+                            score = float(max(model.predict(samples).values()))
+                            self.last_score = score
+                            now = time.monotonic()
+                            if winmm_devs and not self.capturing and now - dev_check_at >= 4.0:
+                                dev_check_at = now
+                                cur_devs = _winmm_input_names()
+                                if cur_devs and cur_devs != winmm_devs:
+                                    log.info("audio input devices changed; switching microphone")
+                                    reopen_audio = True
+                                    break
+                            rms_raw = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
+                            self.level = max(min(1.0, rms_raw / 32768.0 * 12), self.level * 0.85)  # fast attack, slow release
+                            raw_peak = int(np.abs(samples).max())
+                            win_peak, win_score = max(win_peak, raw_peak), max(win_score, score)
+                            if now - stats_at >= STATS_EVERY_S:
+                                # Numbers only — never audio or words. Lets a missed wake be diagnosed from the log.
+                                log.info("wake stats: loudest %d/32767, noise floor %.0f, best match %.2f, "
+                                         "utterances checked %d, wakes %d", win_peak, segmenter.noise, win_score,
+                                         self.utterances - win_utts, self.wakes)
+                                stats_at, win_peak, win_score, win_utts = now, 0, 0.0, self.utterances
+                            if raw_peak > SILENCE_PEAK:
+                                loud_at = now
+                            silent = now - loud_at > SILENCE_AFTER_S
+                            if silent != self.silent:
+                                self.silent = silent
+                                self._notify()
+                            if score >= self.peak_score or now - peak_at > 3.0:
+                                self.peak_score, peak_at = score, now
+                            busy = self._training is not None or self._calibration is not None
+                            capturing = self.capturing
+                            if capturing:
+                                if self.on_level:
+                                    # A snappier meter than the status level: the live display follows the voice.
+                                    self.on_level(min(1.0, rms_raw / 32768.0 * 14))
+                                if segmenter.active:
+                                    quiet_since = 0.0
+                                elif quiet_since == 0.0:
+                                    quiet_since = now
+                                window_over = now >= self._capture_until
+                                # Mid-sentence when the window ends: let the speaker finish, within reason.
+                                overrun = segmenter.active and now < self._capture_until + LISTEN_OVERRUN_S
+                                paused = (self.listen_pause > 0 and not segmenter.active and self._heard_in_window
+                                          and now - quiet_since >= self.listen_pause)
+                                if not self._capture_closing and ((window_over and not overrun) or paused):
+                                    if segmenter.active:  # past the overrun allowance: take what has been said so far
+                                        cut = segmenter.partial()
+                                        if cut is not None:
+                                            self._queue("final", cut, 0.0)
+                                    self._capture_closing = True
+                                    self._queue_close()
+                            else:
                                 quiet_since = 0.0
-                            elif quiet_since == 0.0:
-                                quiet_since = now
-                            window_over = now >= self._capture_until
-                            # Mid-sentence when the window ends: let the speaker finish, within reason.
-                            overrun = segmenter.active and now < self._capture_until + LISTEN_OVERRUN_S
-                            paused = (self.listen_pause > 0 and not segmenter.active and self._heard_in_window
-                                      and now - quiet_since >= self.listen_pause)
-                            if not self._capture_closing and ((window_over and not overrun) or paused):
-                                if segmenter.active:  # past the overrun allowance: take what has been said so far
-                                    cut = segmenter.partial()
-                                    if cut is not None:
-                                        self._queue("final", cut, 0.0)
-                                self._capture_closing = True
-                                self._queue_close()
-                        else:
-                            quiet_since = 0.0
-                        if score >= self.threshold and not busy and not capturing:
-                            model.reset()  # clear the model's audio buffer so one utterance fires once
-                            self._fire_early(score, "wake model")
-                        elif (score >= VERIFY_SCORE and not busy and not capturing and now - verify_at > 1.2
-                              and now - self._last_fire > COOLDOWN_S):
-                            # Not confident enough to wake on its own (accents score low on this model), but worth an
-                            # immediate check of the last couple of seconds rather than waiting for the speaker to stop.
-                            verify_at = now
-                            self._queue("early", np.concatenate(list(ring)), score)
-                        # How long a pause ends an utterance: longest when reading for training, longer than usual
-                        # when taking a request (people pause mid-sentence), shortest when just listening for the name.
-                        if self._training is not None:
-                            segmenter.END_FRAMES, segmenter.MAX_FRAMES = 16, 190
-                        elif self.capturing:
-                            segmenter.END_FRAMES, segmenter.MAX_FRAMES = 8, 120  # utterances are gathered, so cut normally
-                        else:
-                            segmenter.END_FRAMES, segmenter.MAX_FRAMES = 7, 75
-                        utterance = segmenter.feed(samples, rms_raw)
-                        if segmenter.active:
-                            utt_peak = max(utt_peak, score)
-                            frames = segmenter.frames_so_far()
-                            if not peeked and not busy and not self.capturing and frames >= EARLY_FRAMES:
-                                peeked = True
-                                partial = segmenter.partial()
-                                if partial is not None:
-                                    self._queue("early", partial, utt_peak)
-                            if self.capturing and frames - partial_at >= PARTIAL_EVERY_FRAMES:
-                                partial_at = frames
-                                partial = segmenter.partial()
-                                if partial is not None:
-                                    self._queue("partial", partial, 0.0)
-                        if utterance is not None:
-                            self._queue("final", utterance, max(utt_peak, score))
-                            utt_peak, peeked, partial_at = 0.0, False, 0
+                            if score >= self.threshold and not busy and not capturing:
+                                model.reset()  # clear the model's audio buffer so one utterance fires once
+                                self._fire_early(score, "wake model")
+                            elif (score >= VERIFY_SCORE and not busy and not capturing and now - verify_at > 1.2
+                                  and now - self._last_fire > COOLDOWN_S):
+                                # Not confident enough to wake on its own (accents score low on this model), but worth an
+                                # immediate check of the last couple of seconds rather than waiting for the speaker to stop.
+                                verify_at = now
+                                self._queue("early", np.concatenate(list(ring)), score)
+                            # How long a pause ends an utterance: longest when reading for training, longer than usual
+                            # when taking a request (people pause mid-sentence), shortest when just listening for the name.
+                            if self._training is not None:
+                                segmenter.END_FRAMES, segmenter.MAX_FRAMES = 16, 190
+                            elif self.capturing:
+                                segmenter.END_FRAMES, segmenter.MAX_FRAMES = 8, 120  # utterances are gathered, so cut normally
+                            else:
+                                segmenter.END_FRAMES, segmenter.MAX_FRAMES = 7, 75
+                            utterance = segmenter.feed(samples, rms_raw)
+                            if segmenter.active:
+                                utt_peak = max(utt_peak, score)
+                                frames = segmenter.frames_so_far()
+                                if not peeked and not busy and not self.capturing and frames >= EARLY_FRAMES:
+                                    peeked = True
+                                    partial = segmenter.partial()
+                                    if partial is not None:
+                                        self._queue("early", partial, utt_peak)
+                                if self.capturing and frames - partial_at >= PARTIAL_EVERY_FRAMES:
+                                    partial_at = frames
+                                    partial = segmenter.partial()
+                                    if partial is not None:
+                                        self._queue("partial", partial, 0.0)
+                                if utterance is not None:
+                                    self._queue("final", utterance, max(utt_peak, score))
+                                    utt_peak, peeked, partial_at = 0.0, False, 0
+                except Exception as stream_exc:
+                    if stop.is_set():
+                        break
+                    stream_failures += 1
+                    if stream_failures >= 5:
+                        raise
+                    log.warning("microphone stream interrupted (%s); reopening", stream_exc)
+                    reopen_audio = True
                 if reopen_audio and not stop.is_set():
                     try:
                         sd._terminate()
                         sd._initialize()
                     except Exception:
                         pass
-                    time.sleep(0.3)
+                    time.sleep(0.8)
         except Exception as exc:  # noqa: BLE001 - audio and model errors are surfaced as a status
             if not stop.is_set():
                 log.warning("wake word stopped: %s", exc)
