@@ -756,11 +756,6 @@ class WakeListener:
                                     prefer_bt = True
                                     reopen_audio = True
                                     break
-                            if dev_idx is not None and silent and not self.capturing:
-                                log.info("Bluetooth mic %s is silent; falling back to default microphone", self.device)
-                                prefer_bt = False
-                                reopen_audio = True
-                                break
                             rms_raw = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
                             self.level = max(min(1.0, rms_raw / 32768.0 * 12), self.level * 0.85)  # fast attack, slow release
                             raw_peak = int(np.abs(samples).max())
@@ -777,6 +772,11 @@ class WakeListener:
                             if silent != self.silent:
                                 self.silent = silent
                                 self._notify()
+                            if dev_idx is not None and silent and not self.capturing:
+                                log.info("Bluetooth mic %s is silent; falling back to default microphone", self.device)
+                                prefer_bt = False
+                                reopen_audio = True
+                                break
                             if score >= self.peak_score or now - peak_at > 3.0:
                                 self.peak_score, peak_at = score, now
                             busy = self._training is not None or self._calibration is not None
