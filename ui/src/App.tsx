@@ -104,8 +104,7 @@ function TitleBar() {
 
       <div className="titlebar__right">
         <div className="chips" role="status">
-          <span className={`chip-s chip-s--${online ? 'ok' : 'bad'}`}><i aria-hidden="true" />{online ? 'Online' : 'Offline'}</span>
-          <span className={`chip-s chip-s--${online ? agent : 'bad'}`}><i aria-hidden="true" />{online ? STATE_TEXT[agent] : 'No link'}</span>
+          <span className={`chip-s chip-s--${online ? (agent === 'idle' ? 'ok' : agent) : 'bad'}`}><i aria-hidden="true" />{online ? (agent === 'idle' ? 'Online' : STATE_TEXT[agent]) : 'Offline'}</span>
           {privacy && <button className="chip-s chip-s--btn" onClick={() => setView('settings')} title="Privacy mode — change in Settings">{PRIVACY_TEXT[privacy]}</button>}
           {wake && wake.state !== 'off' && (
             <button className={`chip-s chip-s--btn chip-s--${wake.state === 'error' || wake.silent ? 'bad' : wake.state === 'listening' ? 'wake' : 'quiet'}`} onClick={() => setView('settings')}

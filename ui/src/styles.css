@@ -152,12 +152,12 @@ kbd {
 .titlebar, .banner, .body { position: relative; z-index: var(--z-content); }
 
 .titlebar {
-  flex: none; height: 52px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--s3); padding: 0 var(--s4);
+  flex: none; height: 52px; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 0 var(--s4);
   border-bottom: 1px solid var(--line); background: rgba(2, 8, 20, 0.94);
   user-select: none; min-width: 0;
 }
-.titlebar__brand { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
-.titlebar__right { display: flex; align-items: center; justify-content: flex-end; gap: var(--s3); min-width: 0; }
+.titlebar__brand { display: flex; align-items: center; gap: var(--s3); min-width: 0; overflow: hidden; }
+.titlebar__right { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex: 0 0 auto; white-space: nowrap; }
 .titlebar__clock { font: 600 16px/1 var(--font-display); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; color: var(--text); }
 .titlebar__timewrap { display: grid; justify-items: end; gap: 2px; }
 .titlebar__date { font: 400 9px/1 var(--font-mono); letter-spacing: 0.1em; color: var(--text-faint); }
@@ -178,7 +178,7 @@ kbd {
 .wordmark { display: flex; align-items: center; gap: var(--s2); font: 600 13px/1 var(--font-display); letter-spacing: 0.34em; align-self: stretch; color: var(--text); }
 .wordmark i { width: 9px; height: 9px; border-radius: 50%; background: var(--ion); box-shadow: var(--glow); }
 .titlebar__tag { font: 500 10px/1 var(--font-mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--text-faint); align-self: stretch; display: flex; align-items: center; }
-.chips { display: flex; gap: 6px; margin-left: var(--s3); min-width: 0; }
+.chips { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .chip-s {
   display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; white-space: nowrap;
   border-radius: 999px; border: 1px solid var(--line-strong); background: var(--ion-wash); color: var(--ion-bright);
@@ -598,9 +598,11 @@ input:disabled { opacity: 0.5; }
 .app--awaiting_approval .frame i { border-color: var(--amber); }
 .app--error .frame i { border-color: var(--danger); }
 
+@media (max-width: 1380px) {
+  .titlebar__tag, .chip-s--quiet { display: none; }
+}
 @media (max-width: 1180px) {
   .console { grid-template-columns: 210px minmax(0, 1fr) 270px; gap: var(--s4); }
-  .titlebar__tag, .chip-s--quiet { display: none; }
   .radar { grid-template-columns: 84px 1fr; } .radar__canvas { width: 84px; height: 84px; }
 }
 @media (max-height: 720px) {
