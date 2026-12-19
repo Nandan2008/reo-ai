@@ -240,7 +240,14 @@ class Router:
                 if other and all(r.model != other or r.provider != pid for r in routes):
                     routes.append(Route(pid, other))
             if pid == "gemini":
-                for fallback in ("models/gemini-2.5-flash", "models/gemini-2.5-pro", "models/gemini-2.0-flash"):
+                for fallback in (
+                    "models/gemini-3.8-flash",
+                    "models/gemini-3.7-flash",
+                    "models/gemini-3.5-flash",
+                    "models/gemini-3.5-flash-lite",
+                    "models/gemini-3.1-flash-lite",
+                    "models/gemini-flash-latest",
+                ):
                     if (not st.models or fallback in st.models) and all(r.model != fallback or r.provider != pid for r in routes):
                         routes.append(Route(pid, fallback))
         return routes
