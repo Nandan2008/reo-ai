@@ -239,6 +239,10 @@ class Router:
             for other in (st.model, st.fast_model, *st.alternates):
                 if other and all(r.model != other or r.provider != pid for r in routes):
                     routes.append(Route(pid, other))
+            if pid == "gemini":
+                for fallback in ("models/gemini-2.5-flash", "models/gemini-2.5-pro", "models/gemini-2.0-flash"):
+                    if (not st.models or fallback in st.models) and all(r.model != fallback or r.provider != pid for r in routes):
+                        routes.append(Route(pid, fallback))
         return routes
 
     async def stream(
@@ -264,46 +268,53 @@ class Router:
             if spec is None:
                 continue
             client = self._client(spec)
-            produced = False
-            stream = client.stream(route.model, system, messages, tools)
-            try:
-                # A hosted model that sends nothing for this long has stalled: move on rather than hang the run.
-                # Local models get much longer because they may still be loading into memory.
-                wait = FIRST_EVENT_TIMEOUT_LOCAL_S if spec.local else FIRST_EVENT_TIMEOUT_S
+            max_attempts = 2 if not spec.local else 1
+            for attempt in range(max_attempts):
+                produced = False
+                stream = client.stream(route.model, system, messages, tools)
                 try:
-                    first = await asyncio.wait_for(anext(stream), timeout=wait)
-                except TimeoutError as exc:
-                    raise ProviderError(f"{spec.label} did not respond within {wait:.0f} s.", retryable=True,
-                                        kind="timeout") from exc
-                except StopAsyncIteration:
-                    errors.append(f"{route.provider}: empty response")
-                    continue
-                produced = True
-                yield route
-                yield first
-                if isinstance(first, Completion):
-                    return
-                async for event in stream:
-                    yield event
-                    if isinstance(event, Completion):
+                    # A hosted model that sends nothing for this long has stalled: move on rather than hang the run.
+                    # Local models get much longer because they may still be loading into memory.
+                    wait = FIRST_EVENT_TIMEOUT_LOCAL_S if spec.local else FIRST_EVENT_TIMEOUT_S
+                    try:
+                        first = await asyncio.wait_for(anext(stream), timeout=wait)
+                    except TimeoutError as exc:
+                        raise ProviderError(f"{spec.label} did not respond within {wait:.0f} s.", retryable=True,
+                                            kind="timeout") from exc
+                    except StopAsyncIteration:
+                        errors.append(f"{route.provider}: empty response")
+                        break
+                    produced = True
+                    yield route
+                    yield first
+                    if isinstance(first, Completion):
                         return
-                return
-            except ProviderError as exc:
-                if produced or not exc.retryable:
-                    raise
-                log.warning("%s/%s failed (%s); trying next", route.provider, route.model, exc.kind)
-                errors.append(str(exc))
-                st = self._status.get(route.provider)
-                if st and exc.kind in ("unreachable", "auth"):
-                    st.state, st.detail = ("error" if exc.kind == "auth" else "unreachable"), str(exc)
-            finally:
-                if not produced:
-                    aclose = getattr(stream, "aclose", None)
-                    if aclose:
-                        try:
-                            await aclose()
-                        except Exception:
-                            log.debug("closing a stalled stream failed", exc_info=True)
+                    async for event in stream:
+                        yield event
+                        if isinstance(event, Completion):
+                            return
+                    return
+                except ProviderError as exc:
+                    if produced or not exc.retryable:
+                        raise
+                    if exc.kind in ("server", "timeout") and attempt + 1 < max_attempts:
+                        log.warning("%s/%s failed (%s); retrying once", route.provider, route.model, exc.kind)
+                        await asyncio.sleep(1.2)
+                        continue
+                    log.warning("%s/%s failed (%s); trying next", route.provider, route.model, exc.kind)
+                    errors.append(str(exc))
+                    st = self._status.get(route.provider)
+                    if st and exc.kind in ("unreachable", "auth"):
+                        st.state, st.detail = ("error" if exc.kind == "auth" else "unreachable"), str(exc)
+                    break
+                finally:
+                    if not produced:
+                        aclose = getattr(stream, "aclose", None)
+                        if aclose:
+                            try:
+                                await aclose()
+                            except Exception:
+                                log.debug("closing a stalled stream failed", exc_info=True)
         raise ProviderError("All providers failed. " + " ".join(dict.fromkeys(errors)), retryable=False,
                             kind="unreachable")
 
