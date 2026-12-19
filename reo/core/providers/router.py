@@ -20,9 +20,10 @@ log = logging.getLogger(__name__)
 
 Role = Literal["smart", "fast"]
 
-FIRST_EVENT_TIMEOUT_S = 25.0
+FIRST_EVENT_TIMEOUT_S = 12.0
 FIRST_EVENT_TIMEOUT_LOCAL_S = 180.0
 MAX_ALTERNATES = 3
+_MODEL_COOLDOWN_S = 60.0
 
 
 @dataclass
@@ -73,6 +74,7 @@ class Router:
         self._status: dict[str, ProviderStatus] = {}
         self._bench_store = bench_store
         self._bench: dict[str, dict[str, Any]] = dict(bench_store(None)) if bench_store else {}
+        self._model_cooldowns: dict[tuple[str, str], float] = {}
         self._bench_tasks: dict[str, asyncio.Task[None]] = {}
         self.on_change: Callable[[], Awaitable[None]] | None = None
 
@@ -250,6 +252,8 @@ class Router:
                 ):
                     if (not st.models or fallback in st.models) and all(r.model != fallback or r.provider != pid for r in routes):
                         routes.append(Route(pid, fallback))
+        now = time.monotonic()
+        routes.sort(key=lambda r: 1 if self._model_cooldowns.get((r.provider, r.model), 0.0) > now else 0)
         return routes
 
     async def stream(
@@ -304,10 +308,12 @@ class Router:
                 except ProviderError as exc:
                     if produced or not exc.retryable:
                         raise
-                    if exc.kind in ("server", "timeout") and attempt + 1 < max_attempts:
+                    if exc.kind in ("server", "timeout") and attempt + 1 < max_attempts and len(routes) == 1:
                         log.warning("%s/%s failed (%s); retrying once", route.provider, route.model, exc.kind)
-                        await asyncio.sleep(1.2)
+                        await asyncio.sleep(0.4)
                         continue
+                    if exc.kind in ("server", "timeout", "bad_request"):
+                        self._model_cooldowns[(route.provider, route.model)] = time.monotonic() + _MODEL_COOLDOWN_S
                     log.warning("%s/%s failed (%s); trying next", route.provider, route.model, exc.kind)
                     errors.append(str(exc))
                     st = self._status.get(route.provider)
