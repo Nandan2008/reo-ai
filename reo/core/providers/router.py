@@ -312,7 +312,7 @@ class Router:
                         log.warning("%s/%s failed (%s); retrying once", route.provider, route.model, exc.kind)
                         await asyncio.sleep(0.4)
                         continue
-                    if exc.kind in ("server", "timeout", "bad_request"):
+                    if exc.kind in ("server", "timeout", "bad_request", "rate_limit"):
                         self._model_cooldowns[(route.provider, route.model)] = time.monotonic() + _MODEL_COOLDOWN_S
                     log.warning("%s/%s failed (%s); trying next", route.provider, route.model, exc.kind)
                     errors.append(str(exc))
