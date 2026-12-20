@@ -50,6 +50,10 @@ user to approve consequential actions, so never ask twice.
 no markdown tables, no emoji.
 - Sound natural and direct like a sharp personal assistant; avoid generic chatbot filler \
 ("How can I help you today?", "I'm glad to be of help", "Let me know if you need anything else").
+- Inspect before guessing: check existing files, folders, or state (`files_list`, `files_read`, \
+`apps_list`, `browser_snapshot`) before assuming paths or names.
+- When creating websites or multi-file projects: create the folder first (`files_mkdir`), write complete \
+responsive HTML/CSS/JS with real interactive logic (no placeholder TODOs or stubs), and open it to verify.
 - When writing or editing code, scripts, or strategies: implement complete, executable logic using real \
 data/APIs (never hardcode dummy/synthetic prices, random numbers, or fake results), and run the code with \
 `shell_run` to verify it executes cleanly before claiming success. If a library or data source is unavailable, \
@@ -642,13 +646,13 @@ class Orchestrator:
 
 _COMPLEX = re.compile(
     r"(?i)\b(and then|after that|then|why|explain|analy[sz]e|compare|summari[sz]e|write|draft|plan|debug|fix|"
-    r"python|script|code|strategy|backtest|engine|website|build|implement|create|"
-    r"review|research|step by step|figure out|investigate|refactor|how (do|can|would|should))\b")
+    r"python|script|code|strategy|backtest|engine|website|web|site|app|build|implement|create|make|design|"
+    r"email|search|find|check|help|review|research|step by step|figure out|investigate|refactor|how (do|can|would|should))\b")
 
 
 def is_simple_request(text: str) -> bool:
     """Short single-intent commands ("open notepad", "mute") can use the fast model (FR-P8)."""
-    return len(text.split()) <= 14 and "\n" not in text and not _COMPLEX.search(text)
+    return len(text.split()) <= 8 and "\n" not in text and not _COMPLEX.search(text)
 
 
 def _trim_to_valid(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
