@@ -173,7 +173,12 @@ class WindowsPlatform:
         import win32gui
 
         hwnd = win32gui.GetForegroundWindow()
-        return tuple(win32gui.GetWindowRect(hwnd))  # type: ignore[return-value]
+        if not hwnd:
+            return None  # nothing in front (the desktop, a lock screen, a window mid-switch)
+        try:
+            return tuple(win32gui.GetWindowRect(hwnd))  # type: ignore[return-value]
+        except win32gui.error:
+            return None  # the window closed between asking which it was and asking where it is
 
     def open_path(self, path: str) -> None:
         if hasattr(os, "startfile"):

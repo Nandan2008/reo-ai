@@ -73,6 +73,9 @@ _FIELD_CHECK_JS = r"""
 """
 
 
+BROWSER_CHANNELS = ("chrome", "msedge")
+
+
 async def _ensure() -> Any:
     """Start the browser on first use and return the active page."""
     global _pw, _ctx, _page
@@ -91,10 +94,15 @@ async def _ensure() -> Any:
     if _pw is None:
         _pw = await async_playwright().start()
     last: Exception | None = None
-    for channel in ("msedge", "chrome"):
+    # Chrome first: asked to "open Chrome", Reo opened Edge, and Edge is often the
+    # Windows default people deliberately avoid. Edge is only the fallback.
+    # chromium_sandbox keeps the browser's own sandbox on, which also removes the
+    # "unsupported command-line flag: --no-sandbox" bar Playwright otherwise causes.
+    for channel in BROWSER_CHANNELS:
         try:
             _ctx = await _pw.chromium.launch_persistent_context(
                 str(profile), channel=channel, headless=False, no_viewport=True,
+                chromium_sandbox=True,
                 args=["--no-first-run", "--no-default-browser-check"],
             )
             break
@@ -102,7 +110,7 @@ async def _ensure() -> Any:
             last = exc
             _ctx = None
     if _ctx is None:
-        raise ToolError("Could not start Microsoft Edge or Chrome for browser control.") from last
+        raise ToolError("Could not start Chrome or Microsoft Edge for browser control.") from last
     _ctx.on("close", lambda *_: _reset())
     _page = _ctx.pages[0] if _ctx.pages else await _ctx.new_page()
     _ctx.on("page", _adopt)  # follow links that open a new tab
