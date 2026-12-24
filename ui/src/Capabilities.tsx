@@ -11,27 +11,37 @@ const patch = (p: Partial<SettingsT> | Record<string, unknown>) => send({ type: 
 
 export function AutonomySection({ settings }: { settings: SettingsT }) {
   const toolCount = useHud((s) => s.integrations?.tool_count);
-  const trusted = settings.autonomy === 'trusted';
+  const level = settings.autonomy ?? 'guarded';
+  const choose = (next: typeof level, warning?: string) => {
+    if (next === level) return;
+    if (!warning || window.confirm(warning)) patch({ autonomy: next });
+  };
   return (
     <section className="card" aria-labelledby="s-auto">
       <div className="card__head">
         <h2 id="s-auto">Autonomy</h2>
         {toolCount !== undefined && <span className="tag">{toolCount} tools available</span>}
       </div>
-      <div className="segmented segmented--2" role="radiogroup" aria-labelledby="s-auto">
-        <button role="radio" aria-checked={!trusted} className={!trusted ? 'is-on' : ''} onClick={() => patch({ autonomy: 'guarded' })}>
+      <div className="segmented segmented--3" role="radiogroup" aria-labelledby="s-auto">
+        <button role="radio" aria-checked={level === 'guarded'} className={level === 'guarded' ? 'is-on' : ''} onClick={() => choose('guarded')}>
           <strong>Guarded</strong>
-          <span>Reo asks before each click, keystroke or page action once it has read a screen, page, file or email. Safest.</span>
+          <span>Asks before anything that changes your files, settings or apps. Safest.</span>
         </button>
-        <button role="radio" aria-checked={trusted} className={trusted ? 'is-on is-warn' : ''}
-          onClick={() => { if (trusted || window.confirm('In Trusted mode Reo clicks, types and browses without asking, including after reading web pages and emails that could contain misleading instructions.\n\nSending email, calls, shell commands, file writes, deletions, power actions and external servers will still ask.\n\nTurn on Trusted mode?')) patch({ autonomy: 'trusted' }); }}>
+        <button role="radio" aria-checked={level === 'trusted'} className={level === 'trusted' ? 'is-on' : ''}
+          onClick={() => choose('trusted', 'In Trusted mode Reo clicks, types and browses without asking.\n\nWriting files, running commands, sending email, calls, deletions and power actions still ask.\n\nTurn on Trusted mode?')}>
           <strong>Trusted</strong>
-          <span>Reo operates apps and websites hands-off. It still asks before sending email, calling, running shell commands, writing or deleting files, and power actions.</span>
+          <span>Works apps and websites on its own. Still asks before writing files, running commands, sending, deleting or power actions.</span>
+        </button>
+        <button role="radio" aria-checked={level === 'autopilot'} className={level === 'autopilot' ? 'is-on is-warn' : ''}
+          onClick={() => choose('autopilot', 'In Hands-free mode Reo just gets on with it: it writes files, builds projects, runs commands and changes settings without asking.\n\nIt still asks before:\n• deleting anything, shutting down or other actions that cannot be undone\n• sending emails or messages, calls and posts in your name\n• running commands straight after reading a web page or email\n\nTurn on Hands-free mode?')}>
+          <strong>Hands-free</strong>
+          <span>Just does it — files, projects, commands, settings. Only asks before deleting, sending things in your name, or running code a web page may have suggested.</span>
         </button>
       </div>
-      {trusted && (
+      {level !== 'guarded' && (
         <p className="callout callout--warn"><TriangleAlert size={14} aria-hidden="true" />
-          Trusted mode is on. A web page or email could contain text that tries to steer Reo; with no approval step for clicks and typing, watch what it does and use the kill switch if it goes wrong.</p>
+          {level === 'autopilot' ? 'Hands-free mode is on. ' : 'Trusted mode is on. '}
+          Watch the Steps panel to see what Reo does, and press Ctrl+Alt+Backspace to stop everything at once.</p>
       )}
     </section>
   );

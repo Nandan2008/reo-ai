@@ -442,8 +442,7 @@ export function VoiceOverlay() {
         {bars.map((level, i) => <i key={i} style={{ transform: `scaleY(${Math.max(0.06, Math.min(1, level * 1.4))})` }} />)}
       </div>
       <p className={`voice__text${voice.text ? '' : ' voice__text--waiting'}`}>{voice.text || 'Listening… say what you need'}</p>
-      <div className="voice__timer" aria-hidden="true"><i key={voice.startedAt} style={{ animationDuration: `${voice.windowS}s` }} /></div>
-      <p className="voice__hint">Listening for up to {voice.windowS} seconds · acts when you have finished</p>
+      <p className="voice__hint">Take your time · Reo acts when you stop talking</p>
     </div>
   );
 }

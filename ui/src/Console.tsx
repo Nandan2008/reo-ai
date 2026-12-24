@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, Ban, Check, ChevronRight, CircleSlash, CornerDownLeft, Loader2, Plus, ShieldAlert, Square, X,
+  AlertTriangle, AppWindow, Ban, Brain, Check, CircleSlash, Copy, CornerDownLeft, Globe, Hourglass, Loader2, Mic, MonitorSmartphone,
+  Pencil, Plus, RotateCcw, ShieldAlert, Sparkles, Square, X,
 } from 'lucide-react';
-import { Core } from './Core';
 import { classifyInput } from './dictation';
-import { Block, Markdown, NetWave, Num, VoiceOverlay } from './Hud';
+import { Markdown, VoiceOverlay } from './Hud';
+import { Presence } from './Presence';
 import type { ApprovalRequest, Tier } from './protocol';
 import { send } from './socket';
 import { useHud, type ToolRow } from './store';
@@ -15,108 +16,67 @@ export function TierBadge({ tier }: { tier: Tier }) {
   return <span className={`tier tier--${tier}`} title={TIER_LABEL[tier]}>T{tier}<span className="sr-only"> {TIER_LABEL[tier]}</span></span>;
 }
 
-// ---- Vitals -------------------------------------------------------------------------------------
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-function Meter({ label, percent, value, unavailable, warn }: {
-  label: string; percent: number | null; value: string; unavailable?: string; warn?: boolean;
-}) {
-  const hot = warn ?? (percent !== null && percent >= 85);
-  return (
-    <div className={`meter${hot ? ' meter--hot' : ''}`}>
-      <span className="meter__label">{label}</span>
-      <span className="meter__value">{unavailable ?? value}{hot && <span className="sr-only"> (needs attention)</span>}</span>
-      <div className="meter__bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent ?? 0)}>
-        <div className="meter__fill" style={{ transform: `scaleX(${unavailable ? 0 : Math.min(percent ?? 0, 100) / 100})` }} />
-      </div>
-    </div>
-  );
-}
+// ---- Welcome: what a first-time (or returning) user can do, as one click each --------------------
 
-const rate = (kbps: number) => (kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mb/s` : `${Math.round(kbps)} kb/s`);
-
-function Vitals() {
-  const t = useHud((s) => s.telemetry);
-  return (
-    <Block title="Hardware status" delay={180} aside="HOST">
-      <div className="meters">
-        <Meter label="CPU" percent={t ? t.cpu_percent : 0} value={t ? `${Math.round(t.cpu_percent)}%` : '—'} />
-        <Meter label="Memory" percent={t ? t.ram_percent : 0} value={t ? `${t.ram_used_gb.toFixed(1)}/${t.ram_total_gb.toFixed(0)} GB` : '—'} />
-        <Meter label="GPU" percent={t?.gpu?.percent ?? null} value={t?.gpu ? `${Math.round(t.gpu.percent)}%${t.gpu.temp_c !== null ? ` ${t.gpu.temp_c}°C` : ''}` : ''} unavailable={t ? (t.gpu ? undefined : 'No sensor') : '—'} />
-        {t?.gpu && <Meter label="VRAM" percent={(t.gpu.vram_used_gb / t.gpu.vram_total_gb) * 100} value={`${t.gpu.vram_used_gb.toFixed(1)}/${t.gpu.vram_total_gb.toFixed(0)} GB`} />}
-        {t ? t.disks.map((d) => <Meter key={d.mount} label={`Disk ${d.mount}`} percent={d.percent} value={`${d.free_gb.toFixed(d.free_gb < 10 ? 1 : 0)} GB free`} />)
-          : <Meter label="Disk" percent={0} value="—" />}
-        {t?.battery && <Meter label="Battery" percent={t.battery.percent} warn={t.battery.percent <= 20 && !t.battery.plugged} value={`${Math.round(t.battery.percent)}% ${t.battery.plugged ? 'AC' : 'DC'}`} />}
-      </div>
-    </Block>
-  );
-}
-
-function TelemetrySummary() {
-  const stats = useHud((s) => s.stats);
-  const providers = useHud((s) => s.providers);
-  const readyCount = providers.filter((p) => p.state === 'ok').length;
-  return (
-    <Block title="System telemetry" delay={140} aside="60HZ // LIVE">
-      <dl className="tgrid">
-        <div><dt>Requests</dt><dd><Num value={stats.runs} /></dd></div>
-        <div><dt>Tokens</dt><dd><Num value={stats.tokensIn + stats.tokensOut} /></dd></div>
-        <div><dt>Tool calls</dt><dd><Num value={stats.actions} /></dd></div>
-        <div><dt>Providers</dt><dd>{readyCount}/{providers.length || 0}</dd></div>
-      </dl>
-    </Block>
-  );
-}
-
-// ---- Link card: the model in use and what this session has done -----------------------------------
-
-function LinkCard({ compact }: { compact: boolean }) {
-  const providers = useHud((s) => s.providers);
-  const routing = useHud((s) => s.settings?.routing);
-  const stats = useHud((s) => s.stats);
-  const route = useHud((s) => s.route);
-  const setView = useHud((s) => s.setView);
-  const active = providers.find((p) => p.state === 'ok' && (routing?.mode !== 'manual' || p.id === routing.manual_provider));
-  const testing = providers.some((p) => p.state === 'testing');
-  const short = (m: string | null | undefined) => (m ? m.split('/').pop() : '—');
-  if (!active) {
-    return (
-      <div className={`link link--empty${compact ? ' link--compact' : ''}`}>
-        {providers.length === 0 ? <span>Checking model providers…</span>
-          : testing ? <span role="status">Testing which models handle tools and how fast they are…</span>
-          : <><span>No model provider is ready.</span><button className="btn btn--ghost" onClick={() => setView('settings')}>Open Settings</button></>}
-      </div>
-    );
-  }
-  return (
-    <div className={`link${compact ? ' link--compact' : ''}`}>
-      <div className="link__model">
-        <span className="label">{active.label}{active.auto ? ' · auto-selected' : ''}</span>
-        <strong title={active.model ?? ''}>{short(route?.model ?? active.model)}</strong>
-        {!compact && active.fast_model && active.fast_model !== active.model && <span className="link__sub">fast path · {short(active.fast_model)}</span>}
-      </div>
-      <dl className="link__stats">
-        <div><dt>Link</dt><dd>{active.latency_ms !== null ? <><Num value={active.latency_ms} /> ms</> : '—'}</dd></div>
-        <div><dt>Requests</dt><dd><Num value={stats.runs} /></dd></div>
-        <div><dt>Actions</dt><dd><Num value={stats.actions} /></dd></div>
-        <div><dt>Tokens</dt><dd><Num value={stats.tokensIn + stats.tokensOut} /></dd></div>
-      </dl>
-    </div>
-  );
-}
-
-// ---- Transcript ---------------------------------------------------------------------------------
-
-const QUICK_ACTIONS = [
-  { label: 'Time', prompt: 'What time is it?' },
-  { label: 'Stats', prompt: 'What is using the most memory right now?' },
-  { label: 'Notepad', prompt: 'Open Notepad' },
-  { label: 'Volume', prompt: 'Set the volume to 30 percent' },
+const SUGGESTIONS = [
+  { icon: AppWindow, title: 'Open an app', prompt: 'Open Spotify' },
+  { icon: MonitorSmartphone, title: 'Look at my screen', prompt: 'What is on my screen right now?' },
+  { icon: Hourglass, title: 'Set a timer', prompt: 'Set a timer for 25 minutes called focus' },
+  { icon: Globe, title: 'Find something out', prompt: 'What is the latest news about AI today?' },
+  { icon: Brain, title: 'Remember a fact', prompt: 'Remember that my exam is on Friday' },
+  { icon: Sparkles, title: 'Build a website', prompt: 'Build me a one-page site for a coffee shop' },
 ];
 
-function Transcript() {
-  const items = useHud((s) => s.transcript);
+function greeting(now: Date) {
+  const h = now.getHours();
+  return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+function Welcome({ onPick }: { onPick: (prompt: string) => void }) {
+  const name = (useHud((s) => s.settings?.assistant_name) || 'Reo').replace(/\./g, '');
   const hotkey = useHud((s) => s.hotkeys.summon);
-  const assistantName = useHud((s) => s.settings?.assistant_name)?.replace(/\./g, '') || 'Reo';
+  const wake = useHud((s) => s.integrations?.wake);
+  const listening = wake?.state === 'listening';
+  return (
+    <div className="welcome">
+      <h1 className="welcome__title">{greeting(new Date())}.</h1>
+      <p className="welcome__sub">
+        {listening ? <>Say <q>{name}</q> and ask, press <kbd>{hotkey}</kbd>, or type below.</>
+          : <>Press <kbd>{hotkey}</kbd> to talk, or type below.</>}
+      </p>
+      <ul className="welcome__grid" aria-label="Things to try">
+        {SUGGESTIONS.map(({ icon: Icon, title, prompt }) => (
+          <li key={title}>
+            <button type="button" className="suggest" onClick={() => onPick(prompt)}>
+              <Icon size={16} aria-hidden="true" />
+              <span className="suggest__title">{title}</span>
+              <span className="suggest__prompt">“{prompt}”</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ---- Conversation --------------------------------------------------------------------------------
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button type="button" className="msg__act" aria-label={done ? 'Copied' : 'Copy reply'} title={done ? 'Copied' : 'Copy'}
+      onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); window.setTimeout(() => setDone(false), 1400); }); }}>
+      {done ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+    </button>
+  );
+}
+
+function Conversation({ onEdit, onAgain }: { onEdit: (text: string) => void; onAgain: (text: string) => void }) {
+  const items = useHud((s) => s.transcript);
+  const busy = useHud((s) => s.busy);
+  const name = (useHud((s) => s.settings?.assistant_name) || 'Reo').replace(/\./g, '');
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   useLayoutEffect(() => {
@@ -124,36 +84,53 @@ function Transcript() {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items]);
   return (
-    <div className="transcript" ref={ref} role="log" aria-label="Conversation" tabIndex={0}
-      onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-      {items.length === 0 ? (
-        <div className="msg msg--assistant">
-          <span className="label">{assistantName}</span>
-          <p>{assistantName} online. Press <kbd>{hotkey}</kbd> anywhere to speak, or type a command below.</p>
-        </div>
-      ) : items.map((it) => {
-        if (it.kind === 'user') return <div key={it.id} className="msg msg--user"><span className="label">You</span><p>{it.text}</p></div>;
-        if (it.kind === 'assistant') return (
-          <div key={it.id} className="msg msg--assistant">
-            <span className="label">{assistantName}{it.model && <span className="msg__model"> · {it.model.split('/').pop()}</span>}</span>
-            <Markdown text={it.text} />
-            {it.streaming && <span className="caret" aria-hidden="true" />}
-          </div>
-        );
-        return (
-          <div key={it.id} className={`note note--${it.level}`} role={it.level === 'error' ? 'alert' : undefined}>
-            {it.level === 'info' ? <Check size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}
-            <span>{it.text}</span>
-          </div>
-        );
-      })}
+    <div className="conversation" ref={ref} role="log" aria-label="Conversation" tabIndex={0}
+      onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }}>
+      <div className="conversation__inner">
+        {items.map((it) => {
+          if (it.kind === 'user') return (
+            <div key={it.id} className="msg msg--user">
+              <p>{it.text}</p>
+              <div className="msg__acts">
+                <button type="button" className="msg__act" disabled={busy} onClick={() => onAgain(it.text)} aria-label="Ask this again" title="Ask again"><RotateCcw size={14} aria-hidden="true" /></button>
+                <button type="button" className="msg__act" onClick={() => onEdit(it.text)} aria-label="Edit and resend" title="Edit"><Pencil size={14} aria-hidden="true" /></button>
+              </div>
+            </div>
+          );
+          if (it.kind === 'assistant') return (
+            <div key={it.id} className="msg msg--assistant">
+              <span className="msg__who">{name}{it.model && <span className="msg__model">{it.model.split('/').pop()}</span>}</span>
+              <Markdown text={it.text} />
+              {it.streaming ? <span className="caret" aria-hidden="true" /> : it.text && <div className="msg__acts"><CopyButton text={it.text} /></div>}
+            </div>
+          );
+          return (
+            <div key={it.id} className={`note note--${it.level}`} role={it.level === 'error' ? 'alert' : undefined}>
+              {it.level === 'info' ? <Check size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}
+              <span>{it.text}</span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-// ---- Command bar --------------------------------------------------------------------------------
+// ---- Composer ------------------------------------------------------------------------------------
 
-function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft: (v: string) => void; onListening: (v: boolean) => void }) {
+function MicButton() {
+  const online = useHud((s) => s.conn === 'online');
+  const hearing = useHud((s) => s.voice.active);
+  const hotkey = useHud((s) => s.hotkeys.summon);
+  return (
+    <button type="button" className={`btn btn--icon composer__mic${hearing ? ' is-live' : ''}`} disabled={!online || hearing}
+      onClick={() => send({ type: 'voice.listen' })} aria-label={hearing ? 'Listening' : 'Talk to Reo'} title={hearing ? 'Listening…' : `Talk (${hotkey})`}>
+      <Mic size={17} aria-hidden="true" />
+    </button>
+  );
+}
+
+function Composer({ draft, setDraft }: { draft: string; setDraft: (v: string) => void }) {
   const conn = useHud((s) => s.conn);
   const busy = useHud((s) => s.busy);
   const focusTick = useHud((s) => s.focusTick);
@@ -177,7 +154,7 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
 
   useEffect(() => { if (online) ref.current?.focus(); }, [focusTick, online]); // disabled inputs cannot take focus
   // A command spoken after the wake word ("Reo, open Chrome") is sent straight away; if Reo is busy
-  // or offline it is left in the bar for the user instead of being lost.
+  // or offline it is left in the box instead of being lost.
   const voiceCommand = useHud((s) => s.voiceCommand);
   const handledVoice = useRef(0);
   useEffect(() => {
@@ -192,18 +169,18 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
   }, []);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 132)}px`; }
+    if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 160)}px`; }
   }, [draft]);
 
-  const reason = !online ? 'Core offline — reconnecting' : busy ? 'Working… Ctrl+. to cancel' : !ready ? 'No model ready — open Settings' : null;
+  const reason = !online ? 'Reconnecting to the core…' : busy ? 'Working on it — Ctrl+. to stop' : !ready ? 'No model is ready — open Settings' : null;
 
   return (
-    <div className={`command${armed ? ' command--armed' : ''}${busy ? ' command--busy' : ''}`}>
-      <ChevronRight size={18} aria-hidden="true" className="command__prompt" />
-      <label className="sr-only" htmlFor="command-input">Command</label>
+    <div className={`composer${armed ? ' composer--armed' : ''}${busy ? ' composer--busy' : ''}`}>
+      <MicButton />
+      <label className="sr-only" htmlFor="command-input">Message</label>
       <textarea id="command-input" ref={ref} rows={1} value={draft} disabled={!online}
-        placeholder={reason ?? 'Type a prompt or command…'} autoComplete="off" spellCheck={false}
-        onFocus={() => onListening(true)} onBlur={() => { onListening(false); disarm(); }}
+        placeholder={reason ?? 'Ask Reo anything, or tell it what to do…'} autoComplete="off" spellCheck={false}
+        onBlur={disarm}
         onChange={(e) => {
           const next = e.target.value;
           const verdict = classifyInput(draft.length, next.length, (e.nativeEvent as InputEvent).inputType);
@@ -220,13 +197,13 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
           else if (e.key === 'Escape') { if (armed) disarm(); else setDraft(''); }
           else if (e.key === 'ArrowUp' && !draft && lastSent.current) { e.preventDefault(); setDraft(lastSent.current); }
         }} />
-      {armed && <span className="command__armed" role="status">Sending… <kbd>Esc</kbd> to hold</span>}
+      {armed && <span className="composer__armed" role="status">Sending… <kbd>Esc</kbd> to hold</span>}
       {busy ? (
-        <button className="btn btn--icon btn--danger" onClick={() => send({ type: 'run.cancel' })} aria-label="Cancel current run" title="Cancel (Ctrl+.)">
-          <Square size={16} aria-hidden="true" />
+        <button type="button" className="btn btn--icon btn--danger" onClick={() => send({ type: 'run.cancel' })} aria-label="Stop" title="Stop (Ctrl+.)">
+          <Square size={15} aria-hidden="true" />
         </button>
       ) : (
-        <button className="btn btn--icon btn--primary" disabled={!online || !draft.trim()} onClick={() => submit(draft)} aria-label="Send command" title="Send (Enter)">
+        <button type="button" className="btn btn--icon btn--primary" disabled={!online || !draft.trim()} onClick={() => submit(draft)} aria-label="Send" title="Send (Enter)">
           <CornerDownLeft size={16} aria-hidden="true" />
         </button>
       )}
@@ -234,12 +211,13 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
   );
 }
 
-// ---- Activity & approvals -----------------------------------------------------------------------
+// ---- Approvals -----------------------------------------------------------------------------------
 
 function ApprovalCard({ a }: { a: ApprovalRequest }) {
   const denyRef = useRef<HTMLButtonElement>(null);
   const [left, setLeft] = useState(a.timeout_s);
   const [sent, setSent] = useState(false);
+  const [showArgs, setShowArgs] = useState(false);
   useEffect(() => { denyRef.current?.focus(); }, []); // focus the safe default
   useEffect(() => {
     const started = Date.now();
@@ -261,18 +239,21 @@ function ApprovalCard({ a }: { a: ApprovalRequest }) {
       }}>
       <header className="approval__head">
         <ShieldAlert size={16} aria-hidden="true" />
-        <h3 id={`ap-${a.approval_id}`}>{destructive ? 'Destructive action' : 'Approval needed'}</h3>
+        <h3 id={`ap-${a.approval_id}`}>{destructive ? 'This can’t be undone' : 'May I do this?'}</h3>
         <TierBadge tier={a.tier} />
         <span className="approval__timer" aria-label={`${left} seconds left`}>{left}s</span>
       </header>
       <div className="approval__clock" aria-hidden="true"><i style={{ transform: `scaleX(${left / a.timeout_s})` }} /></div>
       <p className="approval__summary">{a.summary}</p>
       <p className="approval__reason" id={`apd-${a.approval_id}`}>{a.reason}</p>
-      <pre className="approval__args" tabIndex={0} aria-label="Exact arguments">{JSON.stringify(a.args, null, 2)}</pre>
+      <button type="button" className="approval__toggle" aria-expanded={showArgs} onClick={() => setShowArgs(!showArgs)}>
+        {showArgs ? 'Hide exact details' : 'Show exact details'}
+      </button>
+      {showArgs && <pre className="approval__args" tabIndex={0} aria-label="Exact arguments">{JSON.stringify(a.args, null, 2)}</pre>}
       <div className="approval__actions">
-        <button ref={denyRef} className="btn" disabled={sent} onClick={() => respond('deny')}>Deny <kbd>D</kbd></button>
-        {a.can_remember && <button className="btn" disabled={sent} onClick={() => respond('allow', true)}>Allow for session <kbd>S</kbd></button>}
-        <button className={`btn ${destructive ? 'btn--danger' : 'btn--attention'}`} disabled={sent} onClick={() => respond('allow')}>
+        <button ref={denyRef} type="button" className="btn" disabled={sent} onClick={() => respond('deny')}>Deny <kbd>D</kbd></button>
+        {a.can_remember && <button type="button" className="btn" disabled={sent} onClick={() => respond('allow', true)}>Allow for session <kbd>S</kbd></button>}
+        <button type="button" className={`btn ${destructive ? 'btn--danger' : 'btn--attention'}`} disabled={sent} onClick={() => respond('allow')}>
           {destructive ? 'Allow once' : <>Allow <kbd>A</kbd></>}
         </button>
       </div>
@@ -280,11 +261,20 @@ function ApprovalCard({ a }: { a: ApprovalRequest }) {
   );
 }
 
+/** Pending approvals sit at the top of the rail so the decision buttons can never be clipped. */
+function Approvals() {
+  const approvals = useHud((s) => s.approvals);
+  if (approvals.length === 0) return null;
+  return <div className="approvals">{approvals.map((a) => <ApprovalCard key={a.approval_id} a={a} />)}</div>;
+}
+
+// ---- Now: what Reo did, newest first ---------------------------------------------------------------
+
 function StatusIcon({ status }: { status: ToolRow['status'] }) {
   switch (status) {
     case 'running': return <Loader2 size={14} className="spin" aria-label="Running" />;
     case 'waiting': return <ShieldAlert size={14} className="amber" aria-label="Waiting for approval" />;
-    case 'ok': return <Check size={14} className="ok" aria-label="Succeeded" />;
+    case 'ok': return <Check size={14} className="ok" aria-label="Done" />;
     case 'denied': return <Ban size={14} className="amber" aria-label="Denied" />;
     case 'refused': return <CircleSlash size={14} className="danger" aria-label="Refused by policy" />;
     case 'cancelled': return <X size={14} className="muted" aria-label="Cancelled" />;
@@ -292,109 +282,127 @@ function StatusIcon({ status }: { status: ToolRow['status'] }) {
   }
 }
 
-/** Pending approvals sit at the top of the column so the decision buttons can never be clipped. */
-function Approvals() {
-  const approvals = useHud((s) => s.approvals);
-  if (approvals.length === 0) return null;
-  return <div className="approvals">{approvals.map((a) => <ApprovalCard key={a.approval_id} a={a} />)}</div>;
-}
-
-function Activity() {
+function Timeline() {
   const rows = useHud((s) => s.activity);
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <Block title="Actions" className="activity block--grow" delay={420} aside={rows.length > 0 ? `${rows.length}` : undefined}>
+    <section className="panel timeline" aria-labelledby="now-steps">
+      <h2 className="panel__title" id="now-steps">Steps<span className="panel__count">{rows.length || ''}</span></h2>
       {rows.length === 0 ? (
-        <p className="muted">No actions yet this session.</p>
+        <p className="panel__empty">When Reo opens, types, clicks or searches, each step shows here — so you always know what it did.</p>
       ) : (
-        <ol className="rows">
+        <ol className="steps">
           {rows.slice().reverse().map((r) => (
-            <li key={r.callId} className={`row row--${r.status}`}>
-              <button className="row__main" aria-expanded={open === r.callId} onClick={() => setOpen(open === r.callId ? null : r.callId)}>
+            <li key={r.callId} className={`step step--${r.status}`}>
+              <button type="button" className="step__main" aria-expanded={open === r.callId} onClick={() => setOpen(open === r.callId ? null : r.callId)}>
                 <StatusIcon status={r.status} />
-                <span className="row__summary">{r.summary}</span>
-                <TierBadge tier={r.tier} />
-                <span className="row__time">{r.durationMs !== null && r.status === 'ok' ? `${r.durationMs} ms` : ''}</span>
+                <span className="step__summary">{r.summary}</span>
+                <span className="step__time">{r.durationMs !== null && r.status === 'ok' ? `${(r.durationMs / 1000).toFixed(1)}s` : clock(r.startedAt)}</span>
               </button>
-              {r.error && <p className="row__error">{r.error}</p>}
-              {open === r.callId && <pre className="row__args">{r.tool} {JSON.stringify(r.args, null, 2)}</pre>}
+              {r.error && <p className="step__error">{r.error}</p>}
+              {open === r.callId && (
+                <div className="step__detail">
+                  <span>{r.tool} <TierBadge tier={r.tier} /></span>
+                  <pre>{JSON.stringify(r.args, null, 2)}</pre>
+                </div>
+              )}
             </li>
           ))}
         </ol>
       )}
-    </Block>
+    </section>
   );
 }
 
-// ---- Model bench: the cloud models Reo tested, fastest first --------------------------------------
+// ---- System: the few numbers worth a glance --------------------------------------------------------
 
-function ModelBench() {
-  const provider = useHud((s) => s.providers.find((p) => p.state === 'ok' && p.auto && p.bench.length > 0));
-  if (!provider) return null;
-  const passed = provider.bench.filter((b) => b.tool_ok).slice(0, 5);
-  const slowest = Math.max(1, ...passed.map((b) => b.latency_ms));
+function SystemCard() {
+  const t = useHud((s) => s.telemetry);
+  const providers = useHud((s) => s.providers);
+  const routing = useHud((s) => s.settings?.routing);
+  const route = useHud((s) => s.route);
+  const setView = useHud((s) => s.setView);
+  const active = providers.find((p) => p.state === 'ok' && (routing?.mode !== 'manual' || p.id === routing.manual_provider));
+  const testing = providers.some((p) => p.state === 'testing');
+  const model = (route?.model ?? active?.model ?? '').split('/').pop();
+  // Name the provider that actually answered last; its latency is only known when it is the active one.
+  const served = route ? providers.find((p) => p.label === route.provider) : active;
+  const providerLabel = route?.provider ?? active?.label ?? '';
+  const latency = served?.latency_ms ?? null;
+  const rows: { label: string; value: string; pct: number | null; hot?: boolean }[] = t ? [
+    { label: 'CPU', value: `${Math.round(t.cpu_percent)}%`, pct: t.cpu_percent },
+    { label: 'Memory', value: `${t.ram_used_gb.toFixed(1)} / ${t.ram_total_gb.toFixed(0)} GB`, pct: t.ram_percent },
+    ...(t.gpu ? [{ label: 'GPU', value: `${Math.round(t.gpu.percent)}%`, pct: t.gpu.percent }] : []),
+    ...(t.battery ? [{ label: 'Battery', value: `${Math.round(t.battery.percent)}%${t.battery.plugged ? ' · charging' : ''}`, pct: t.battery.percent,
+      hot: t.battery.percent <= 20 && !t.battery.plugged }] : []),
+  ] : [];
   return (
-    <Block title="Model bench" delay={380} aside={`${provider.bench.filter((b) => b.tool_ok).length}/${provider.bench.length} pass`}>
-      <ol className="mbench">
-        {passed.map((b) => {
-          const role = b.model === provider.model ? 'smart' : b.model === provider.fast_model ? 'fast' : null;
-          return (
-            <li key={b.model} className={role ? 'is-picked' : ''}>
-              <span className="mbench__name" title={b.model}>{b.model.split('/').pop()}</span>
-              <span className="mbench__role">{role ?? ''}</span>
-              <span className="mbench__ms">{(b.latency_ms / 1000).toFixed(1)}s</span>
-              <i style={{ transform: `scaleX(${b.latency_ms / slowest})` }} aria-hidden="true" />
-            </li>
-          );
-        })}
-      </ol>
-    </Block>
+    <section className="panel system" aria-labelledby="now-system">
+      <h2 className="panel__title" id="now-system">System</h2>
+      <div className="system__model">
+        {active ? (
+          <>
+            <span className="system__name" title={route?.model ?? active.model ?? ''}>{model || providerLabel}</span>
+            <span className="system__meta">{providerLabel}{latency !== null ? ` · ${latency} ms` : ''}</span>
+          </>
+        ) : (
+          <span className="system__meta">
+            {providers.length === 0 ? 'Checking model providers…' : testing ? 'Testing models…'
+              : <>No model is ready. <button type="button" className="linkbtn" onClick={() => setView('settings')}>Open Settings</button></>}
+          </span>
+        )}
+      </div>
+      {rows.length > 0 && (
+        <dl className="system__rows">
+          {rows.map((r) => {
+            const hot = r.hot ?? (r.pct !== null && r.pct >= 85 && r.label !== 'Battery');
+            return (
+              <div key={r.label} className={hot ? 'is-hot' : ''}>
+                <dt>{r.label}</dt>
+                <dd>{r.value}</dd>
+                <i aria-hidden="true"><b style={{ transform: `scaleX(${Math.min(r.pct ?? 0, 100) / 100})` }} /></i>
+              </div>
+            );
+          })}
+        </dl>
+      )}
+    </section>
   );
 }
 
-// ---- Console ------------------------------------------------------------------------------------
+// ---- Console -------------------------------------------------------------------------------------
 
 export function Console() {
   const [draft, setDraft] = useState('');
-  const [listening, setListening] = useState(false);
   const hasHistory = useHud((s) => s.transcript.length > 0);
   const busy = useHud((s) => s.busy);
-  const net = useHud((s) => s.telemetry);
   const hearing = useHud((s) => s.voice.active);
+  const pending = useHud((s) => s.approvals.length > 0);
+  const online = useHud((s) => s.conn === 'online');
+  const quiet = useHud((s) => s.activity.length === 0 && s.approvals.length === 0);
+  const focusComposer = () => window.requestAnimationFrame(() => document.getElementById('command-input')?.focus());
+  const edit = (text: string) => { setDraft(text); focusComposer(); };
+  const again = (text: string) => { if (online && !busy) send({ type: 'user.message', text }); };
   return (
-    <div className="console">
-      <aside className="col col--left transmission-panel" aria-label="Transmission log">
-        <div className="transmission-panel__head">
-          <span className="block__title"><i aria-hidden="true" />Transmission log</span>
-          <button className="btn btn--ghost transmission-panel__new" disabled={!hasHistory || busy} onClick={() => send({ type: 'conversation.new' })}>
-            <Plus size={12} aria-hidden="true" /> New
+    <div className={`console${pending ? ' console--pending' : ''}${quiet ? ' console--quiet' : ''}`}>
+      <main className="talk" aria-label="Conversation with Reo">
+        <div className="talk__head">
+          <Presence />
+          <button type="button" className="btn btn--ghost talk__new" disabled={!hasHistory || busy} onClick={() => send({ type: 'conversation.new' })} title="Start a new conversation">
+            <Plus size={14} aria-hidden="true" /> New chat
           </button>
         </div>
-        <Transcript />
-        <div className="quick-chips" aria-label="Quick prompts">
-          {QUICK_ACTIONS.map((q) => (
-            <button key={q.label} type="button" className="quick-chip" onClick={() => { setDraft(q.prompt); document.getElementById('command-input')?.focus(); }}>
-              {q.label}
-            </button>
-          ))}
-        </div>
-        <CommandBar draft={draft} setDraft={setDraft} onListening={setListening} />
-      </aside>
-
-      <main className={`stage${hasHistory ? ' stage--talking' : ''}${hearing ? ' stage--hearing' : ''}`} aria-label="Arc Reactor Core">
-        <Core listening={listening} compact={false} />
-        <div className="stage__readout">
-          {hearing ? <VoiceOverlay /> : <LinkCard compact />}
-          <Approvals />
+        {hasHistory ? <Conversation onEdit={edit} onAgain={again} /> : <Welcome onPick={edit} />}
+        <div className="talk__foot">
+          {hearing && <VoiceOverlay />}
+          <Composer draft={draft} setDraft={setDraft} />
         </div>
       </main>
 
-      <aside className="col col--right" aria-label="System telemetry and actions">
-        <TelemetrySummary />
-        <Vitals />
-        <Block title="Net link" delay={240} aside={net ? `↓ ${rate(net.net_down_kbps)}  ↑ ${rate(net.net_up_kbps)}` : undefined}><NetWave /></Block>
-        <ModelBench />
-        <Activity />
+      <aside className="now" aria-label="What Reo is doing">
+        <Approvals />
+        <Timeline />
+        <SystemCard />
       </aside>
     </div>
   );

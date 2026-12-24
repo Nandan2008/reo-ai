@@ -5,7 +5,7 @@ export type AgentState = 'idle' | 'thinking' | 'acting' | 'awaiting_approval' | 
 export type PrivacyMode = 'local' | 'hybrid' | 'cloud';
 export type Tier = 0 | 1 | 2 | 3;
 
-export type ThemeId = 'ion' | 'holographic' | 'sovereign';
+export type ThemeId = 'auto' | 'ember' | 'paper' | 'ion' | 'holographic' | 'sovereign';
 
 export interface Settings {
   onboarding_complete: boolean;
@@ -20,7 +20,7 @@ export interface Settings {
     stt_engine: string; stt_cloud_model: string; tts_engine: string; tts_cloud_model: string; tts_cloud_voice: string };
   background?: { keep_running: boolean; start_at_login: boolean };
   max_steps: number;
-  autonomy: 'guarded' | 'trusted';
+  autonomy: 'guarded' | 'trusted' | 'autopilot';
   theme: ThemeId;
   email: { address: string; imap_host: string; imap_port: number; smtp_host: string; smtp_port: number };
   mcp_servers: Record<string, McpServerConfig | null>;
@@ -224,6 +224,7 @@ export type ClientMessage =
   | { type: 'run.cancel' }
   | { type: 'approval.respond'; approval_id: string; decision: 'allow' | 'deny'; remember: boolean }
   | { type: 'conversation.new' }
+  | { type: 'voice.listen' }
   | { type: 'settings.set'; patch: Partial<Settings> | Record<string, unknown> }
   | { type: 'secret.set'; provider: string; value: string }
   | { type: 'providers.refresh'; retest?: boolean }

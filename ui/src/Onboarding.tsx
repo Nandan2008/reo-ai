@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Check, ChevronRight, KeyRound } from 'lucide-react';
 import type { PrivacyMode, ThemeId } from './protocol';
 import { send } from './socket';
+import { applyLook, THEME_CHOICES } from './theme';
 import { useHud } from './store';
 import { Scramble } from './Hud';
 
@@ -16,11 +17,7 @@ const PRIVACY: { id: PrivacyMode; name: string; help: string }[] = [
   { id: 'cloud', name: 'Cloud', help: 'Cloud providers only. Best quality for complex tasks.' },
 ];
 
-const THEMES: { id: ThemeId; name: string; help: string }[] = [
-  { id: 'ion', name: 'Ion', help: 'Electric azure on deep navy. The original look.' },
-  { id: 'holographic', name: 'Holographic OS', help: 'Cyan and cobalt glassmorphism.' },
-  { id: 'sovereign', name: 'Sovereign Executive', help: 'Champagne gold on obsidian.' },
-];
+const THEMES = THEME_CHOICES;
 
 function StepDots({ current, total }: { current: number; total: number }) {
   return (
@@ -34,6 +31,7 @@ function StepDots({ current, total }: { current: number; total: number }) {
 
 function WelcomeStep({ onNext }: { onNext: () => void }) {
   const name = useHud((s) => s.settings?.assistant_name) || 'Reo';
+  const toolCount = useHud((s) => s.integrations?.tool_count);
   const [visible, setVisible] = useState(false);
   useEffect(() => { const t = setTimeout(() => setVisible(true), 100); return () => clearTimeout(t); }, []);
   return (
@@ -44,8 +42,8 @@ function WelcomeStep({ onNext }: { onNext: () => void }) {
       <h1 className="ob-title"><Scramble text={name} /></h1>
       <p className="ob-subtitle">Desktop Intelligence</p>
       <p className="ob-desc">
-        Your personal AI assistant with 164 tools, 8 LLM providers,
-        voice control, and a cinematic heads-up display.
+        An assistant for your Windows PC that you can talk to. It opens apps, finds things out, remembers what
+        matters{toolCount ? <>, and has {toolCount} tools</> : null} — and asks before anything risky.
       </p>
       <button className="ob-cta" onClick={onNext}>
         Get started <ChevronRight size={18} />
@@ -181,14 +179,12 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
 }
 
 function ThemeStep({ onNext }: { onNext: () => void }) {
-  const current = useHud((s) => s.settings?.theme ?? 'ion');
+  const saved = useHud((s) => s.settings?.theme ?? 'auto');
+  const current: ThemeId = ['auto', 'ember', 'paper'].includes(saved) ? saved : 'auto';
   const [selected, setSelected] = useState<ThemeId>(current);
 
   useEffect(() => {
-    const el = document.documentElement;
-    if (selected !== 'ion') el.setAttribute('data-theme', selected);
-    else el.removeAttribute('data-theme');
-    return () => { el.removeAttribute('data-theme'); };
+    applyLook(selected);
   }, [selected]);
 
   const commit = () => { patch({ theme: selected }); onNext(); };

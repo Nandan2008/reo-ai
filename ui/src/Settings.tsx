@@ -3,8 +3,9 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, FlaskConical, Key
 import { AutonomySection, EmailSection, McpSection } from './Capabilities';
 import { KeysSection } from './Keys';
 import { TrainingSection } from './Training';
-import type { PrivacyMode, ProviderStatus, Settings as SettingsT, ThemeId, ToolInfo } from './protocol';
+import type { PrivacyMode, ProviderStatus, Settings as SettingsT, ToolInfo } from './protocol';
 import { send } from './socket';
+import { THEME_CHOICES } from './theme';
 import { useHud } from './store';
 import { IS_MAC, KEY_STORE, OS_NAME } from './text';
 
@@ -43,11 +44,7 @@ const PRIVACY: { id: PrivacyMode; name: string; help: string }[] = [
   { id: 'hybrid', name: 'Hybrid', help: 'Local and cloud providers, tried in your preferred order.' },
   { id: 'cloud', name: 'Cloud', help: 'Cloud providers only. Best quality for multi-step tasks.' },
 ];
-const THEMES: { id: ThemeId; name: string; help: string }[] = [
-  { id: 'ion', name: 'Ion', help: 'Electric azure on deep navy. The original Reo look.' },
-  { id: 'holographic', name: 'Holographic OS', help: 'Cyan and cobalt glassmorphism. Tactical cybernetic HUD.' },
-  { id: 'sovereign', name: 'Sovereign Executive', help: 'Champagne gold on obsidian. Luxury editorial aesthetic.' },
-];
+const THEMES = THEME_CHOICES;
 
 const STATE_TEXT: Record<ProviderStatus['state'], string> = {
   ok: 'Ready', no_key: 'Needs an API key', unreachable: 'Not reachable', error: 'Error', no_model: 'Choose a model',
@@ -233,12 +230,12 @@ function WakeControls({ settings }: { settings: SettingsT }) {
             <input type="checkbox" checked={v.wake_listen && !v.wake_keys} disabled={!!v.wake_keys} onChange={(e) => patch({ voice: { wake_listen: e.target.checked } })} />
             <span><strong>Keep listening for my request</strong>
               <small>{v.wake_keys ? 'Off while a dictation shortcut is set below — that app takes the request instead.'
-                : 'After “Reo”, the sphere lights up and Reo listens until you finish speaking, then carries out what you asked and answers aloud. You can also say it in one breath: “Reo, open Chrome”.'}</small></span>
+                : 'After “Reo”, the line at the top lights up and Reo listens until you finish speaking, then carries out what you asked and answers aloud. You can also say it in one breath: “Reo, open Chrome”.'}</small></span>
           </label>
           {v.wake_listen && !v.wake_keys && (
             <>
               <div className="field field--inline">
-                <label htmlFor="listen-window">Listen for up to</label>
+                <label htmlFor="listen-window">Wait for me to start for</label>
                 <div className="field__row">
                   <input id="listen-window" type="range" min={5} max={30} step={1} value={v.listen_window_s}
                     onChange={(e) => patch({ voice: { listen_window_s: Number(e.target.value) } })} aria-describedby="listen-help" />
@@ -246,15 +243,15 @@ function WakeControls({ settings }: { settings: SettingsT }) {
                 </div>
               </div>
               <div className="field field--inline">
-                <label htmlFor="listen-pause">Then act</label>
+                <label htmlFor="listen-pause">Once I am talking, act</label>
                 <select id="listen-pause" value={String(v.listen_pause_s)} onChange={(e) => patch({ voice: { listen_pause_s: Number(e.target.value) } })}>
                   <option value="1.5">as soon as I pause for 1.5 seconds</option>
                   <option value="2.5">as soon as I pause for 2.5 seconds</option>
                   <option value="4">as soon as I pause for 4 seconds</option>
-                  <option value="0">only when the full time is up</option>
+                  <option value="0">only when the wait time is up (fixed window)</option>
                 </select>
               </div>
-              <p className="field__help" id="listen-help">Everything you say in that time is gathered into one request, however many sentences or pauses it has. Choose “only when the full time is up” if you like to think between sentences; choose a pause if you want quick commands to run quickly.</p>
+              <p className="field__help" id="listen-help">After “Reo”, it waits this long for you to begin. Once you are talking there is no time limit: everything you say is gathered into one request, and Reo acts when you pause (it stops at one minute as a safety net). Pick a longer pause if you like to think between sentences.</p>
             </>
           )}
           <label className="check">
@@ -482,7 +479,7 @@ export function SettingsView() {
         <h2 id="s-theme">Theme</h2>
         <div className="segmented" role="radiogroup" aria-labelledby="s-theme">
           {THEMES.map((t) => (
-            <button key={t.id} role="radio" aria-checked={(settings.theme || 'ion') === t.id} className={(settings.theme || 'ion') === t.id ? 'is-on' : ''} onClick={() => patch({ theme: t.id })}>
+            <button key={t.id} role="radio" aria-checked={(['auto', 'ember', 'paper'].includes(settings.theme) ? settings.theme : 'ember') === t.id} className={(['auto', 'ember', 'paper'].includes(settings.theme) ? settings.theme : 'ember') === t.id ? 'is-on' : ''} onClick={() => patch({ theme: t.id })}>
               <strong>{t.name}</strong><span>{t.help}</span>
             </button>
           ))}
