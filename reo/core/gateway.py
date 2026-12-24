@@ -305,7 +305,7 @@ class Hub:
         self._trainer: voice_training.Trainer | None = None
         self._speak_reply = False  # the request in flight was spoken, so its answer should be spoken too
         self._reply_text = ""
-        self._ui_speaks = False
+        self._speak_all = False  # "Speak replies": read typed requests' answers aloud too
         self._wake_ack: tuple[bool, str, str] = (True, "Yes?", "")
         self._dictation_keys = ""
         self._voice_settings: dict[str, Any] = {}
@@ -487,10 +487,13 @@ class Hub:
         elif kind == "assistant.delta":
             self._reply_text += str(message.get("text", ""))
         elif kind == "assistant.done":
-            if self._speak_reply and not message.get("cancelled") and not message.get("has_tools"):
+            # A spoken request is always answered aloud; with "Speak replies" on, typed ones are too.
+            # Both use Reo's own voice engine, so the voice is the same whichever way you asked.
+            if (self._speak_reply or self._speak_all) and not message.get("cancelled") \
+                    and not message.get("has_tools"):
                 self._speak_reply = False
                 plain = re.sub(r"[*_`#>]+", "", self._reply_text).strip()
-                if plain and not self._ui_speaks:  # the HUD speaks every reply itself when that setting is on
+                if plain:
                     self._say(plain[:700])
         elif kind == "error" or (kind == "approval.request" and self._speak_reply):
             if kind == "error":
@@ -601,7 +604,7 @@ class Hub:
                         voice.get("corrections") or {})
         self._wake_ack = (bool(voice.get("wake_ack", True)), str(voice.get("wake_reply", "Yes?")),
                           str(voice.get("tts_voice") or ""))
-        self._ui_speaks = bool(voice.get("speak"))
+        self._speak_all = bool(voice.get("speak"))
         # With a dictation shortcut (Wispr Flow) the window still runs: it times when to stop dictation, and its
         # own transcript is the fallback if the dictation app delivers nothing.
         self._dictation_keys = str(voice.get("wake_keys") or "").strip()

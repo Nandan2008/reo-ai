@@ -176,3 +176,82 @@ class HandsFreeTests(unittest.TestCase):
         self.assertEqual(gateway.validate_settings_patch({"autonomy": "autopilot"}), {"autonomy": "autopilot"})
         with self.assertRaises(ValueError):
             gateway.validate_settings_patch({"autonomy": "yolo"})
+
+
+class SpeakingTests(unittest.TestCase):
+    """Reo must actually be heard: answers to spoken requests always, typed ones with "Speak replies"."""
+
+    def reply(self, *, spoken, speak_all, has_tools=False, cancelled=False, text="Hello there."):
+        from types import SimpleNamespace
+        from reo.core.gateway import Hub
+        said = []
+        fake = SimpleNamespace(_speak_reply=spoken, _speak_all=speak_all, _reply_text="", _say=said.append)
+        for m in ({"type": "assistant.start"}, {"type": "assistant.delta", "text": text},
+                  {"type": "assistant.done", "has_tools": has_tools, "cancelled": cancelled}):
+            Hub._track_reply(fake, m)
+        return said
+
+    def test_a_spoken_request_is_answered_aloud(self):
+        self.assertEqual(self.reply(spoken=True, speak_all=False), ["Hello there."])
+
+    def test_a_typed_request_is_silent_by_default(self):
+        self.assertEqual(self.reply(spoken=False, speak_all=False), [])
+
+    def test_speak_replies_reads_typed_answers_aloud_in_reos_voice(self):
+        self.assertEqual(self.reply(spoken=False, speak_all=True), ["Hello there."])
+
+    def test_with_speak_replies_on_a_spoken_answer_is_said_once_not_twice(self):
+        self.assertEqual(self.reply(spoken=True, speak_all=True), ["Hello there."])
+
+    def test_a_turn_that_only_calls_tools_is_not_read_out(self):
+        self.assertEqual(self.reply(spoken=True, speak_all=True, has_tools=True), [])
+
+    def test_markdown_is_stripped_before_speaking(self):
+        self.assertEqual(self.reply(spoken=True, speak_all=False, text="**Done** `now`"), ["Done now"])
+
+
+class EdgeVoiceAudioTests(unittest.TestCase):
+    """Edge TTS sends MP3; Windows can only play WAV from memory, and ffmpeg is usually not installed."""
+
+    def make_mp3(self, seconds=0.5, rate=24000):
+        import io
+        import av
+        import numpy as np
+        buf = io.BytesIO()
+        with av.open(buf, "w", format="mp3") as out:
+            stream = out.add_stream("libmp3lame", rate=rate, layout="mono")
+            t = np.arange(int(seconds * rate)) / rate
+            samples = (np.sin(2 * np.pi * 440 * t) * 0.3).astype("float32").reshape(1, -1)
+            frame = av.AudioFrame.from_ndarray(samples, format="fltp", layout="mono")
+            frame.sample_rate = rate
+            for packet in stream.encode(frame):
+                out.mux(packet)
+            for packet in stream.encode(None):
+                out.mux(packet)
+        return buf.getvalue()
+
+    def test_mp3_becomes_a_playable_wav_without_ffmpeg(self):
+        import io
+        import wave
+        from reo.core import speech
+        wav = speech.mp3_to_wav(self.make_mp3(0.5))
+        self.assertEqual(wav[:4], b"RIFF")
+        with wave.open(io.BytesIO(wav)) as w:
+            self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 2, 24000))
+            self.assertAlmostEqual(w.getnframes() / 24000, 0.5, delta=0.1)
+
+    def test_empty_audio_is_an_error_so_the_fallback_voice_speaks(self):
+        from reo.core import speech
+        with self.assertRaises(Exception):
+            speech.mp3_to_wav(b"")
+
+
+class WifiToolTests(unittest.TestCase):
+    def test_switching_wifi_runs_netsh_instead_of_crashing(self):
+        from unittest import mock
+        from reo.core.tools import settings_tools as st
+        done = mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.object(st.host, "IS_MAC", False), mock.patch.object(st.host, "IS_WINDOWS", True), \
+                mock.patch.object(st.subprocess, "run", return_value=done) as run:
+            self.assertEqual(st._wifi(st.WifiArgs(enable=True)), {"wifi": "enabled"})
+        self.assertIn("admin=enabled", run.call_args[0][0])

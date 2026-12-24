@@ -441,7 +441,6 @@ export function SettingsView() {
     patch({ routing: { order: next } });
   };
   const label = (id: string) => providers.find((p) => p.id === id)?.label ?? id;
-  const voices = typeof window.speechSynthesis !== 'undefined';
   const pick = (t: Tab) => { setTab(t); try { window.localStorage.setItem('reo.settings.tab', t); } catch { /* storage unavailable */ } };
   return (
     <div className="view settings">
@@ -562,8 +561,8 @@ export function SettingsView() {
             onChange={(e) => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 400 && n <= 5000) patch({ voice: { quiet_ms: n } }); }} />
         </div>
         <label className="check">
-          <input type="checkbox" checked={settings.voice.speak} disabled={!voices} onChange={(e) => patch({ voice: { speak: e.target.checked } })} />
-          <span><strong>Speak replies</strong><small>{voices ? `Uses the ${OS_NAME} voices installed on this machine. Any new input stops speech.` : 'No speech voices are available in this window.'}</small></span>
+          <input type="checkbox" checked={settings.voice.speak} onChange={(e) => patch({ voice: { speak: e.target.checked } })} />
+          <span><strong>Speak replies</strong><small>Read every answer aloud, even to things you type, in the voice chosen under Speech engines. Things you say are always answered aloud.</small></span>
         </label>
       </section>
 

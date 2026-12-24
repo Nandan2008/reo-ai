@@ -116,24 +116,6 @@ function ConnectionBanner() {
   return <div className={`banner banner--${conn}`} role="alert"><WifiOff size={14} aria-hidden="true" />{text}</div>;
 }
 
-/** Speak finished replies with the system voices when enabled (FR-V3). */
-function useSpeech() {
-  const spoken = useHud((s) => s.lastSpoken);
-  const enabled = useHud((s) => s.settings?.voice.speak ?? false);
-  const chosen = useHud((s) => s.settings?.voice.tts_voice || s.integrations?.default_voice || '');
-  useEffect(() => {
-    if (!enabled || !spoken || typeof window.speechSynthesis === 'undefined') return;
-    window.speechSynthesis.cancel();
-    const plain = spoken.text.replace(/[*`#]/g, '').slice(0, 1200);
-    const utterance = new SpeechSynthesisUtterance(plain);
-    // Use the same voice as the wake reply. Browser voice names carry the person's name ("Microsoft George …").
-    const person = /Microsoft (\w+)/.exec(chosen)?.[1];
-    const match = person ? window.speechSynthesis.getVoices().find((v) => v.name.includes(person)) : undefined;
-    if (match) utterance.voice = match;
-    window.speechSynthesis.speak(utterance);
-  }, [enabled, spoken, chosen]);
-}
-
 export function App() {
   const view = useHud((s) => s.view);
   const setView = useHud((s) => s.setView);
@@ -141,7 +123,6 @@ export function App() {
   const theme = useHud((s) => s.settings?.theme);
   const onboarded = useHud((s) => s.settings?.onboarding_complete);
   const settingsLoaded = useHud((s) => s.settings !== null);
-  useSpeech();
   useLook(theme ?? 'auto');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

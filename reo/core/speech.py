@@ -283,29 +283,40 @@ def transcribe(pcm: Any, engine_id: str, settings: dict[str, Any], model: str = 
     raise RuntimeError(f"all STT engines failed: {'; '.join(errors)}")
 
 
+def mp3_to_wav(mp3: bytes, rate: int = 24000) -> bytes:
+    """Decode MP3 to a mono 16-bit WAV that Windows can play from memory.
+
+    Uses PyAV, which faster-whisper already installs, so no ffmpeg is needed.
+    Without this, Edge TTS handed Windows an MP3, playback failed, and every
+    reply came out in the robotic fallback voice after a few seconds' delay.
+    """
+    import av
+    import numpy as np
+
+    chunks = []
+    with av.open(io.BytesIO(mp3), format="mp3") as container:
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=rate)
+        for frame in container.decode(audio=0):
+            for out in resampler.resample(frame):
+                chunks.append(out.to_ndarray().reshape(-1))
+        for out in resampler.resample(None):  # flush what the resampler still holds
+            chunks.append(out.to_ndarray().reshape(-1))
+    if not chunks:
+        raise RuntimeError("edge-tts returned no audio")
+    return to_wav(np.concatenate(chunks).astype("<i2"), rate)
+
+
 def _synthesize_edge_tts(text: str, voice: str = "en-US-GuyNeural") -> bytes:
-    """Free Microsoft Edge TTS — no key needed, 400+ voices."""
+    """Free Microsoft Edge TTS - no key needed, 400+ voices. Returns WAV."""
     import asyncio
-    import tempfile
 
     async def _gen() -> bytes:
         import edge_tts
-        comm = edge_tts.Communicate(text, voice or "en-US-GuyNeural")
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as f:
-            tmp = f.name
-        await comm.save(tmp)
-        import subprocess
-        wav_tmp = tmp.replace(".mp3", ".wav")
-        try:
-            subprocess.run(["ffmpeg", "-y", "-i", tmp, "-ar", "24000", "-ac", "1", wav_tmp],
-                           capture_output=True, timeout=10)
-            data = Path(wav_tmp).read_bytes()
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            data = Path(tmp).read_bytes()
-        finally:
-            Path(tmp).unlink(missing_ok=True)
-            Path(wav_tmp).unlink(missing_ok=True)
-        return data
+        audio = bytearray()
+        async for chunk in edge_tts.Communicate(text, voice or "en-US-GuyNeural").stream():
+            if chunk.get("type") == "audio":
+                audio += chunk["data"]
+        return bytes(audio)
 
     try:
         loop = asyncio.get_running_loop()
@@ -314,8 +325,12 @@ def _synthesize_edge_tts(text: str, voice: str = "en-US-GuyNeural") -> bytes:
     if loop and loop.is_running():
         import concurrent.futures
         with concurrent.futures.ThreadPoolExecutor() as pool:
-            return pool.submit(lambda: asyncio.run(_gen())).result(timeout=30)
-    return asyncio.run(_gen())
+            mp3 = pool.submit(lambda: asyncio.run(_gen())).result(timeout=30)
+    else:
+        mp3 = asyncio.run(_gen())
+    if not mp3:
+        raise RuntimeError("edge-tts returned no audio")
+    return mp3_to_wav(mp3)
 
 
 def _synthesize_piper(text: str, model: str = "en_US-lessac-medium") -> bytes:

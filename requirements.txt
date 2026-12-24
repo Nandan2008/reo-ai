@@ -27,3 +27,5 @@ send2trash>=1.8
 fastapi>=0.115
 uvicorn>=0.30
 httpx>=0.27
+edge-tts==7.3.1
+nvidia-ml-py==13.620.70
