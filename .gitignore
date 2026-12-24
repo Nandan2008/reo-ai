@@ -17,3 +17,6 @@ ui/node_modules/
 *.last
 *.safetensors
 *.gguf
+
+# local dev launcher for the HUD preview
+.claude/

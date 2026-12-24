@@ -27,8 +27,14 @@ PROBE_TIMEOUT_S = 20.0
 PROBE_CONCURRENCY = 4
 MAX_CANDIDATES = 16
 BENCH_TTL_S = 24 * 3600
+# A model that only failed for a passing reason (busy server, rate limit, time-out) is tested again this soon,
+# instead of being written off for a whole day because it was busy for one moment at start-up.
+RETEST_TRANSIENT_S = 15 * 60
+TRANSIENT_ERRORS = frozenset({"server", "rate_limit", "timed out", "timeout"})
+RETRY_DELAY_S = 2.0
 SLOW_MS = 6000  # above this a model is penalised for interactive use
-TOO_SLOW_MS = 15000  # above this it is never auto-selected
+TOO_SLOW_MS = 15000  # above this it is never picked as the fast model
+SMART_TOO_SLOW_MS = 30000  # the smart model may be slower: quality matters more for big jobs
 
 _PROBE_SYSTEM = "You control a computer by calling tools. Call a tool when one fits the request."
 _PROBE_USER = "Set the volume to 30 percent."
@@ -45,14 +51,16 @@ _PROBE_TOOL = {
 # Ids that are never general chat models, whatever the provider's list says.
 _NOT_CHAT = re.compile(
     r"(?i)embed|rerank|retriev|whisper|tts|speech|audio|dall-?e|imagen|image-|-image|video|clip|moderat|guard|"
-    r"safety|pii|parse|ocr|translate|detector|calibration|diffusion|realtime|transcri|starcoder|codestral-embed"
+    r"safety|pii|parse|ocr|translate|detector|calibration|diffusion|realtime|transcri|starcoder|codestral-embed|"
+    # Google lists research agents, music, image, video and world models beside its chat models.
+    r"deep-research|lyria|nano-banana|genie|antigravity|veo|robotics|computer-use|\baqa\b"
 )
 
 _TIER_WORDS: list[tuple[str, float]] = [
     (r"ultra|opus|fable|mythos", 3.0),
     (r"\bpro\b|large|\bmax\b|super|sonnet|\bplus\b|heavy", 2.0),
     (r"flash|lightning|turbo|\bfast\b|instant", -1.0),
-    (r"nano|mini|bolt|\bxs\b|lite|small|haiku|tiny|\be\d+b\b", -2.0),
+    (r"\b(nano|mini|bolt|xs|lite|small|haiku|tiny)\b|\be\d+b\b", -2.0),  # whole words: "gemini" is not "mini"
 ]
 
 
@@ -76,13 +84,16 @@ def quality(model_id: str) -> float:
     """Capability estimate from the id alone. Higher is better; only the ordering matters."""
     name = model_id.lower().split("/")[-1]
     score = 0.0
-    sizes = [float(n) * (1000 if unit == "t" else 1) for n, unit in re.findall(r"(?<![a-z\d.])(\d+(?:\.\d+)?)([bt])\b", name)]
+    active = re.search(r"(?<![a-z\d.])a(\d+(?:\.\d+)?)b\b", name)  # mixture-of-experts: "26b-a4b" runs 4B at a time
+    sizes = ([float(active.group(1))] if active else
+             [float(n) * (1000 if unit == "t" else 1) for n, unit in re.findall(r"(?<![a-z\d.])(\d+(?:\.\d+)?)([bt])\b", name)])
     if sizes:
         score += 2.0 * math.log10(max(sizes))  # total parameters, in billions
     else:
         score += 3.0  # unknown size: assume a mid-sized hosted model
     words = re.sub(r"[-_.]", " ", name)
-    for pattern, weight in _TIER_WORDS:
+    # Small-size words win over family words: "flash-lite" is a lite model, not a flash one.
+    for pattern, weight in (_TIER_WORDS[3], *_TIER_WORDS[:3]):
         if re.search(pattern, words) or re.search(pattern, name):
             score += weight
             break
@@ -93,6 +104,8 @@ def quality(model_id: str) -> float:
         score += min(number, 10.0) * 0.2
     if "preview" in name or "beta" in name or "exp" in words.split():
         score -= 0.3
+    if name.startswith("gemma"):  # small open models served on free quotas: below the same provider's Gemini models
+        score -= 1.0
     return round(score, 3)
 
 
@@ -106,6 +119,19 @@ def shortlist(models: list[str], limit: int = MAX_CANDIDATES) -> list[str]:
     speedy = [m for m in chat if m not in top and re.search(_TIER_WORDS[2][0] + "|" + _TIER_WORDS[3][0], m.lower())]
     speedy.sort(key=quality, reverse=True)
     return top + speedy[: limit - len(top)]
+
+
+def is_transient(bench: "Bench") -> bool:
+    """Failed for a reason that may be gone in a minute, rather than because the model cannot do the job."""
+    return not bench.ok and bench.error in TRANSIENT_ERRORS
+
+
+def needs_retest(results: list[dict[str, Any]], at: float, now: float | None = None) -> bool:
+    """Saved results are stale after a day, or after a few minutes when a model only failed for a passing reason."""
+    age = (time.time() if now is None else now) - at
+    if age >= BENCH_TTL_S:
+        return True
+    return age >= RETEST_TRANSIENT_S and any(not r.get("ok") and r.get("error") in TRANSIENT_ERRORS for r in results)
 
 
 def signature(models: list[str]) -> str:
@@ -141,6 +167,9 @@ async def benchmark(provider: Provider, models: list[str]) -> list[Bench]:
     async def one(model: str) -> Bench:
         async with sem:
             first = await probe(provider, model)
+            if first.error == "server":  # one 503 says the server was busy, not that the model is unusable
+                await asyncio.sleep(RETRY_DELAY_S)
+                first = await probe(provider, model)
             if not first.tool_ok:
                 return first
             second = await probe(provider, model)  # a second sample steadies the latency figure
@@ -161,13 +190,14 @@ def ranked(results: list[Bench]) -> list[str]:
 def choose(results: list[Bench]) -> tuple[str | None, str | None]:
     """(smart, fast) from benchmark results; (None, None) when nothing handled tools."""
     usable = [b for b in results if b.tool_ok and b.latency_ms <= TOO_SLOW_MS]
-    if not usable:
+    capable = [b for b in results if b.tool_ok and b.latency_ms <= SMART_TOO_SLOW_MS]
+    if not capable:
         return None, None
-
-    def smart_score(b: Bench) -> float:
-        return quality(b.model) - max(0, b.latency_ms - SLOW_MS) / 2000
-
-    smart = max(usable, key=smart_score)
+    # The smart model writes websites, code and long answers: capability decides, and speed only breaks ties.
+    # One probe taken while the provider was busy must not hand the job to a "lite" model.
+    smart = max(capable, key=lambda b: (quality(b.model), -b.latency_ms))
+    if not usable:
+        return smart.model, smart.model
     quickest = min(b.latency_ms for b in usable)
     window = max(quickest * 2, 1500)
     fast = max((b for b in usable if b.latency_ms <= window), key=lambda b: (quality(b.model), -b.latency_ms))

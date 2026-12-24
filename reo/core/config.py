@@ -101,10 +101,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Windows: closing the window keeps Reo running (wake word, hotkeys) behind a notification-area icon.
     "background": {"keep_running": True, "start_at_login": True},
     "max_steps": 25,
-    "autonomy": "guarded",  # guarded | trusted (see policy.decide)
+    "autonomy": "guarded",  # guarded | trusted | autopilot (see policy.decide)
     "email": {"address": "", "imap_host": "", "imap_port": 993, "smtp_host": "", "smtp_port": 465},
     "response_style": {"name": "default", "instruction": ""},
-    "theme": "sovereign",
+    "theme": "auto",
     "persona": "",
     "mcp_servers": {},  # name -> {"command", "args", "env"} or {"url", "headers"}
     "custom_providers": {},  # id -> {"label": str, "base_url": str, "needs_key": bool}

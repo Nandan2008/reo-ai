@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import hmac
 import json
 import logging
@@ -21,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import (
-    __version__, ack, host, mcp_oauth, protocol, secrets, selfheal, speech, telemetry, tray, voice_training,
+    __version__, ack, host, mcp_oauth, policy, protocol, secrets, selfheal, speech, telemetry, tray, voice_training,
     workflows,
 )
 from . import wake as wake_mod
@@ -70,6 +71,10 @@ _SETTINGS_KEYS = {"onboarding_complete", "assistant_name", "privacy_mode", "rout
                   "theme", "persona", "response_style", "background"}
 
 
+# auto follows Windows light/dark; the three older names are still accepted from saved settings.
+THEMES = ("auto", "ember", "paper", "ion", "holographic", "sovereign")
+
+
 def allowed_origins(port: int = PORT) -> set[str]:
     origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
     if DEV:
@@ -79,6 +84,11 @@ def allowed_origins(port: int = PORT) -> set[str]:
 
 def allowed_hosts(port: int = PORT) -> set[str]:
     return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+
+def _log_task_failure(task: "asyncio.Future[Any]") -> None:
+    if not task.cancelled() and task.exception() is not None:
+        log.error("background task failed", exc_info=task.exception())
 
 
 def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
@@ -163,8 +173,8 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                 if flag in value and not isinstance(value[flag], bool):
                     raise ValueError(f"voice.{flag} must be true or false")
         elif key == "autonomy":
-            if value not in ("guarded", "trusted"):
-                raise ValueError("autonomy must be guarded or trusted")
+            if value not in policy.AUTONOMY_LEVELS:
+                raise ValueError("autonomy must be guarded, trusted or autopilot")
         elif key == "email":
             if not isinstance(value, dict) or not set(value) <= {"address", "imap_host", "imap_port", "smtp_host", "smtp_port"}:
                 raise ValueError("invalid email settings")
@@ -224,8 +234,8 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             if not (isinstance(value, int) and 1 <= value <= 40):
                 raise ValueError("max_steps must be 1–40")
         elif key == "theme":
-            if value not in ("ion", "holographic", "sovereign"):
-                raise ValueError("theme must be ion, holographic or sovereign")
+            if value not in THEMES:
+                raise ValueError("theme must be auto, ember or paper")
         elif key == "onboarding_complete":
             if not isinstance(value, bool):
                 raise ValueError("onboarding_complete must be true or false")
@@ -502,7 +512,19 @@ class Hub:
     def call_soon(self, coro_fn: Callable[[], Any]) -> None:
         """Schedule a coroutine from another thread (hotkeys)."""
         if self.loop and self.loop.is_running():
-            self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(coro_fn()))
+            self.loop.call_soon_threadsafe(self._start_soon, coro_fn)
+
+    @staticmethod
+    def _start_soon(fn: Callable[[], Any]) -> None:
+        """Run `fn` on the loop. A plain function is fine; a failing task is logged instead of vanishing."""
+        try:
+            result = fn()
+        except Exception:
+            log.exception("scheduled callback failed")
+            return
+        if inspect.isawaitable(result):
+            task = asyncio.ensure_future(result)
+            task.add_done_callback(_log_task_failure)
 
     async def _telemetry_loop(self) -> None:
         await asyncio.to_thread(telemetry.sample)  # prime CPU and network deltas
@@ -830,6 +852,11 @@ class Hub:
                 await self._run_center(ws, m)
             case protocol.ConversationNew():
                 await orch.new_conversation()
+            case protocol.VoiceListen():
+                if not await asyncio.to_thread(self.wake.trigger_listen, "button"):
+                    reason = ("Reo is already listening." if self.wake.state == "listening" and self.wake.capture_enabled
+                              else "The microphone is off. Turn on Listen for the wake word in Settings, then try again.")
+                    await ws.send_text(json.dumps(msg("notice", level="warn", message=reason)))
             case protocol.SettingsSet():
                 try:
                     patch = validate_settings_patch(m.patch)
@@ -1052,7 +1079,7 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
         try:
             await ws.send_text(json.dumps(await hub.ready_payload(), default=str))
             _msg_times: list[float] = []
-            _MAX_MSG_PER_MIN = 60
+            _MAX_MSG_PER_MIN = 300  # a runaway guard; dragging a Settings slider sends one message per step
             import time as _time
             while True:
                 raw = await ws.receive_text()
@@ -1076,8 +1103,8 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                     log.exception("handler failed for %s", getattr(parsed, "type", "?"))
                     await ws.send_text(json.dumps(msg("error", message="Reo could not process that.",
                                                       code="internal")))
-        except WebSocketDisconnect:
-            pass
+        except (WebSocketDisconnect, RuntimeError):
+            pass  # the window closed, possibly while a reply was being sent: nothing left to tell it
         finally:
             hub.clients.discard(ws)
 

@@ -43,6 +43,11 @@ class ConversationNew(_Client):
     type: Literal["conversation.new"]
 
 
+class VoiceListen(_Client):
+    """The HUD's microphone button: open a listening window, exactly as the summon hotkey does."""
+    type: Literal["voice.listen"]
+
+
 class SettingsSet(_Client):
     type: Literal["settings.set"]
     patch: dict[str, Any]
@@ -111,14 +116,14 @@ class RunCenter(_Client):
 
 
 ClientMessage = Annotated[
-    Hello | UserMessage | RunCancel | ApprovalRespond | ConversationNew | SettingsSet | SecretSet
+    Hello | UserMessage | RunCancel | ApprovalRespond | ConversationNew | VoiceListen | SettingsSet | SecretSet
     | ProvidersRefresh | AuditQuery | WindowControl | WakeCalibrate | VoiceTrain | VoicePreview | SelfHeal | ClientError | RunCenter,
     Field(discriminator="type"),
 ]
 client_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
 
 CLIENT_TYPES = frozenset({
-    "hello", "user.message", "run.cancel", "approval.respond", "conversation.new", "settings.set", "secret.set",
+    "hello", "user.message", "run.cancel", "approval.respond", "conversation.new", "voice.listen", "settings.set", "secret.set",
     "providers.refresh", "audit.query", "window.control", "wake.calibrate", "voice.train", "voice.preview",
     "selfheal.action", "client.error", "runs.action",
 })

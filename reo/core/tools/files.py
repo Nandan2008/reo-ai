@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import asyncio
 import fnmatch
 import os
@@ -141,6 +143,19 @@ class WriteArgs(Args):
     overwrite: bool = Field(False, description="Must be true to replace an existing file")
 
 
+# Source files written for projects (a website's script.js, a Python script). They are code, but writing them is
+# ordinary project work; launchers such as .exe/.bat/.ps1/.vbs still always ask. Opening one is still checked.
+_SOURCE_CODE_EXT = {".js", ".py", ".sh"}
+
+
+def _can_recycle() -> bool:
+    try:
+        import send2trash  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def _classify_write(a: WriteArgs) -> tuple[Tier, str]:
     path = _guard(a.path)
     if is_system_path(path):
@@ -148,8 +163,10 @@ def _classify_write(a: WriteArgs) -> tuple[Tier, str]:
     if path.exists():
         if not a.overwrite:
             raise ToolError(f"{path} already exists. Set overwrite to true to replace it.")
+        if _can_recycle():
+            return Tier.T2, f"Replaces {path}. The previous version goes to the Recycle Bin, so it can be restored."
         return Tier.T3, f"Overwrites the existing file {path}. The previous contents cannot be recovered."
-    if is_executable_file(path):
+    if is_executable_file(path) and path.suffix.lower() not in _SOURCE_CODE_EXT:
         return Tier.T3, f"Creates an executable or script file ({path.suffix})."
     return Tier.T2, f"Creates the file {path}."
 
@@ -158,11 +175,22 @@ def _write(a: WriteArgs) -> dict:
     path = _guard(a.path)
     if not path.parent.is_dir():
         raise ToolError(f"The folder {path.parent} does not exist.")
+    recycled = False
+    if path.exists() and a.overwrite and _can_recycle():
+        from send2trash import send2trash
+        try:
+            send2trash(str(path))  # the old version stays restorable from the Recycle Bin
+            recycled = True
+        except OSError as exc:
+            raise ToolError(f"Could not move the old {path.name} to the Recycle Bin, so it was left alone: {exc}") from exc
     try:
         path.write_text(a.content, encoding="utf-8", newline="")
     except PermissionError as exc:
         raise ToolError(f"Access denied writing {path}.") from exc
-    return {"written": str(path), "bytes": len(a.content.encode("utf-8"))}
+    result: dict[str, Any] = {"written": str(path), "bytes": len(a.content.encode("utf-8"))}
+    if recycled:
+        result["previous_version"] = "moved to the Recycle Bin"
+    return result
 
 
 @tool("files_write", "Create a text file, or replace one when overwrite is true.", WriteArgs, Tier.T2,

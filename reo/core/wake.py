@@ -46,7 +46,9 @@ BACKED_SCORE = 0.12  # the hey_jarvis model half-heard its trigger; words then o
 DEBUG_HEARD = os.environ.get("REO_WAKE_DEBUG") == "1"
 EARLY_FRAMES = 9  # ~0.7 s into an utterance, transcribe what there is so the name is caught before it ends
 RING_FRAMES = 24  # ~1.9 s of recent audio kept in memory for those checks
-LISTEN_WINDOW_S = 10.0  # default: how long Reo keeps listening after its name (Settings: 5-30 s)
+LISTEN_WINDOW_S = 10.0  # default: how long Reo waits for the request to start after its name (Settings: 5-30 s)
+# Once the user is talking, Reo listens until they pause, however long the request is, up to this safety limit.
+MAX_LISTEN_S = 60.0
 LISTEN_PAUSE_S = 2.5  # default: act sooner once the user has been quiet this long (0 = always use the full window)
 LOOKBACK_S = 6.0  # "open the calculator… Reo": a sentence finished this recently before the name is the request
 LISTEN_OVERRUN_S = 6.0  # if the user is mid-sentence when the window ends, let them finish (up to this long)
@@ -55,6 +57,20 @@ SILENCE_PEAK = 3  # of 32767: only true digital silence (a muted or blocked devi
 SILENCE_AFTER_S = 8.0
 STATS_EVERY_S = 20.0
 _REQUIRED = ("melspectrogram.onnx", "embedding_model.onnx")
+
+def should_close_capture(now: float, *, opened: float, until: float, speaking: bool, quiet_since: float,
+                         heard: bool, pause: float) -> bool:
+    """Is the request finished? With a pause set, the window is only how long Reo waits for the request to *start*:
+    once words have been heard it keeps listening until the speaker goes quiet for `pause` seconds, however long the
+    request runs (up to MAX_LISTEN_S). With pause 0 the window is fixed, letting a sentence in progress finish."""
+    window_over = now >= until
+    if pause <= 0:
+        return window_over and not (speaking and now < until + LISTEN_OVERRUN_S)
+    if now >= opened + MAX_LISTEN_S:
+        return True
+    paused = not speaking and quiet_since > 0 and now - quiet_since >= pause
+    return paused and (heard or window_over)
+
 
 # (confidence, text, stage):
 #   "early"   — the name was just heard: acknowledge at once and start listening for the request.
@@ -365,6 +381,7 @@ class WakeListener:
         self.listen_window = LISTEN_WINDOW_S
         self.listen_pause = LISTEN_PAUSE_S
         self._capture_until = 0.0  # when the listening window closes; 0 = not listening for a request
+        self._capture_started = 0.0  # when the current listening window opened
         self._capture_parts: list[str] = []  # everything said since the name, one entry per utterance
         self._capture_closing = False  # a "close" marker is already queued behind the pending utterances
         self.on_level: Callable[[float], None] | None = None  # microphone level while listening for a request
@@ -544,6 +561,7 @@ class WakeListener:
     def _open_capture(self, now: float) -> None:
         """Start a listening window (caller holds the lock)."""
         self._capture_until = now + self.listen_window
+        self._capture_started = now
         self._capture_parts = []
         self._capture_closing = False
         self._heard_in_window = False
@@ -797,12 +815,11 @@ class WakeListener:
                                     quiet_since = 0.0
                                 elif quiet_since == 0.0:
                                     quiet_since = now
-                                window_over = now >= self._capture_until
-                                # Mid-sentence when the window ends: let the speaker finish, within reason.
-                                overrun = segmenter.active and now < self._capture_until + LISTEN_OVERRUN_S
-                                paused = (self.listen_pause > 0 and not segmenter.active and self._heard_in_window
-                                          and now - quiet_since >= self.listen_pause)
-                                if not self._capture_closing and ((window_over and not overrun) or paused):
+                                close = should_close_capture(
+                                    now, opened=self._capture_started, until=self._capture_until,
+                                    speaking=segmenter.active, quiet_since=quiet_since, heard=self._heard_in_window,
+                                    pause=self.listen_pause)
+                                if not self._capture_closing and close:
                                     if segmenter.active:  # past the overrun allowance: take what has been said so far
                                         cut = segmenter.partial()
                                         if cut is not None:

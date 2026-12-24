@@ -29,6 +29,13 @@ class Decision:
     can_remember: bool
 
 
+AUTONOMY_LEVELS = ("guarded", "trusted", "autopilot")
+# Hands-free still asks before these: they act in the user's name towards other people, or (after reading
+# untrusted content) run arbitrary code. Everything at T3 always asks, in every mode.
+SPEAKS_FOR_USER = frozenset({"email_send", "call_start", "voice_call", "telegram_send", "buffer_post", "rc_grant"})
+RUNS_CODE = frozenset({"shell_run", "chrome_run_js"})
+
+
 def decide(tool_name: str, tier: Tier, reason: str, *, tainted: bool, session_grants: set[str],
            autonomy: str = "guarded", sensitive: bool = False) -> Decision:
     """Map a classified tool call to allow / ask.
@@ -39,9 +46,23 @@ def decide(tool_name: str, tier: Tier, reason: str, *, tainted: bool, session_gr
     Trusted (the user's explicit choice in Settings, for hands-off desktop and browser work): T1 and
     non-sensitive T2 run without asking even after untrusted content was read. Sensitive tools
     (shell, sending email, calls, writing files, external servers) and every T3 still ask.
+
+    Hands-free ("autopilot", for users who want Reo to just get on with it): every T1 and T2 runs, sensitive
+    or not, except tools that speak for the user to other people, and code execution right after untrusted
+    content was read. T3 (deleting, power, destructive commands) still asks; catastrophic commands are
+    refused before this point in every mode.
     """
     if tier == Tier.T0:
         return Decision("allow", tier, reason, False)
+    if autonomy == "autopilot" and tier in (Tier.T1, Tier.T2):
+        if tool_name in SPEAKS_FOR_USER:
+            return Decision("ask", tier, reason or "This sends something to other people in your name.", False)
+        if tainted and (tool_name in RUNS_CODE or (tool_name == "files_open" and tier == Tier.T2)):
+            return Decision(
+                "ask", tier,
+                "Reo just read outside content (a web page, file, email or command output), so it checks with you "
+                "before running code — that is how a malicious page could take over.", False)
+        return Decision("allow", tier, "Hands-free mode.", False)
     if autonomy == "trusted" and (tier == Tier.T1 or (tier == Tier.T2 and not sensitive)):
         return Decision("allow", tier, "Trusted mode.", False)
     if tier == Tier.T1:

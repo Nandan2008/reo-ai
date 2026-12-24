@@ -179,7 +179,8 @@ class Router:
         st.auto = True
         sig = selector.signature(st.models)
         saved = self._bench.get(spec.id)
-        fresh = bool(saved and saved.get("sig") == sig and time.time() - saved.get("at", 0) < selector.BENCH_TTL_S)
+        fresh = bool(saved and saved.get("sig") == sig
+                     and not selector.needs_retest(saved.get("results", []), saved.get("at", 0)))
         if saved and saved.get("sig") == sig:
             results = [selector.Bench(**r) for r in saved.get("results", [])]
             st.bench = sorted(saved.get("results", []), key=lambda r: (not r["tool_ok"], r["latency_ms"]))
