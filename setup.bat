@@ -55,6 +55,10 @@ if not exist ".env" (
 )
 
 echo.
+rem --- Offline brain: 3B with a graphics card, 1.5B without, none without Ollama ---
+echo Checking for reo's offline brain...
+".venv\Scripts\python.exe" -m reo.brain_setup
+echo.
 echo Setup complete! Starting reo...
 echo.
 call run.bat

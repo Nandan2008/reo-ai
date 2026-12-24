@@ -27,6 +27,9 @@ param(
     [switch]$NoKey,
     # Do not offer to start reo when you sign in.
     [switch]$NoStartup,
+    # Do not download reo's offline brain (do it later with
+    # .venv\Scripts\python.exe -m reo.brain_setup).
+    [switch]$NoBrain,
     # Ask nothing and start nothing: install, check, report, exit. This is
     # how the installer gets tested, and how it would run from a script.
     [switch]$Unattended
@@ -219,6 +222,18 @@ if ($hasKey) {
         Warn "set-key.ps1 is missing; put LLM_API_KEY=... in .env yourself."
     }
 }
+
+# --- 4b. the offline brain -----------------------------------------------
+
+Step "reo's offline brain"
+
+# Only where Ollama is installed: the 3B brain on a laptop with a graphics
+# card, the lighter 1.5B one without. No Ollama means cloud only, as before.
+# -Unattended only reports the choice, so a test run never pulls gigabytes.
+$brainArgs = @('-m', 'reo.brain_setup')
+if ($NoBrain -or $Unattended) { $brainArgs += '--check' }
+& $venvPython @brainArgs
+if ($LASTEXITCODE -ne 0) { Warn "no offline brain yet - reo still works through the cloud." }
 
 # --- 5. does it work ------------------------------------------------------
 

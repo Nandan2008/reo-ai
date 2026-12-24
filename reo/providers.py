@@ -88,7 +88,10 @@ def local_model(env=None) -> str | None:
         return None
     names = [m.get("name") for m in listed.get("models", []) if m.get("name")]
     if wanted:
-        names = [n for n in names if n == wanted or n.split(":")[0] == wanted.split(":")[0]]
+        # The exact tag first: "reo-brain:1.5b" must not end up on ":3b" just
+        # because both share a name and the 3B one happens to be listed first.
+        exact = [n for n in names if n == wanted or (":" not in wanted and n == wanted + ":latest")]
+        names = exact or [n for n in names if n.split(":")[0] == wanted.split(":")[0]]
     for name in names:
         shown = _ollama("/api/show", {"model": name}, timeout=4.0)
         if shown and "tools" in (shown.get("capabilities") or []):
