@@ -4,7 +4,7 @@
 #
 # Or, on a machine that has nothing yet, paste this into PowerShell:
 #
-#   irm https://raw.githubusercontent.com/Nandan2008/reo/HEAD/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Nandan2008/reo-ai/HEAD/install.ps1 | iex
 #
 # It will, in order: find or install Python, fetch reo if it is not already
 # here, build its own private environment, ask for a free model key without
@@ -22,7 +22,7 @@ param(
     # Where reo should live, if it is not already downloaded.
     [string]$Into = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'reo'),
     # The repository to fetch from, if reo is not already downloaded.
-    [string]$From = 'https://github.com/Nandan2008/reo',
+    [string]$From = 'https://github.com/Nandan2008/reo-ai',
     # Skip the key step (set it later with set-key.ps1).
     [switch]$NoKey,
     # Do not offer to start reo when you sign in.
@@ -100,10 +100,6 @@ foreach ($candidate in @($here, $Into)) {
 if ($Home_) {
     Good "already here: $Home_"
 } else {
-    if ($From -match 'Nandan2008/reo') {
-        Stop-With "reo is not in this folder, and no repository was given." `
-                  "Download the project first, then run install.ps1 from inside it - or pass -From https://github.com/<owner>/reo"
-    }
     $git = Get-Command git -ErrorAction SilentlyContinue
     if ($git) {
         Note "cloning $From"

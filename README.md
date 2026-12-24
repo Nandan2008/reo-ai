@@ -52,10 +52,13 @@ It is safe to run again at any time - every step checks before it acts.
 .\install.ps1
 
 # on a machine that has nothing at all
-irm https://raw.githubusercontent.com/Nandan2008/reo/HEAD/install.ps1 | iex
+irm https://raw.githubusercontent.com/Nandan2008/reo-ai/HEAD/install.ps1 | iex
 
 # ask nothing, start nothing - how it gets tested
 .\install.ps1 -Unattended
+
+# everything except downloading the offline brain
+.\install.ps1 -NoBrain
 ```
 
 Then double-click **run.bat**, hold **Ctrl+Alt+R**, and talk.
@@ -64,6 +67,52 @@ The only thing it needs from you is a model key. Groq's free tier is enough
 and takes no card. `set-key.ps1` reads it as a secure string, so it is never
 echoed, never in your shell history, and never in any log - and `.env` is
 gitignored, so it stays on your machine.
+
+### The offline brain
+
+Reo thinks with a hosted model first. When that model is busy, rate-limited or
+you are offline, it falls back to **reo-brain**, a small model trained for Reo
+that runs on your own laptop through [Ollama](https://ollama.com).
+
+Setup picks the brain for your hardware and downloads it once:
+
+| Your laptop | Brain | Reply time (measured) |
+| --- | --- | --- |
+| NVIDIA graphics card with 4 GB or more | `reo-brain:3b` (3.3 GB) | about 0.5 s |
+| No graphics card, or a smaller one | `reo-brain:1.5b` (1.6 GB) | about 1 s on a fast processor |
+| No Ollama installed | none - Reo stays cloud only | - |
+
+On its tool-use test the 3B brain gets 49 of 51 tasks right and answers all
+10 casual messages without reaching for a tool. A brain you already chose in
+`.env` (`REO_OLLAMA_MODEL`) is never replaced. Installed Ollama later? Run:
+
+```powershell
+.venv\Scripts\python.exe -m reo.brain_setup          # pick, download, switch Reo to it
+.venv\Scripts\python.exe -m reo.brain_setup --check  # only say what it would do
+```
+
+### How much Reo asks first
+
+Every tool has a tier: **T0** looks, **T1** is easy to undo, **T2** has
+consequences, **T3** destroys. Choose how much Reo does on its own in
+**Settings -> General -> Autonomy**:
+
+| Level | Runs without asking | Still asks |
+| --- | --- | --- |
+| Guarded (default) | T0 and T1 | T2 and T3, and T1 after reading untrusted web content |
+| Trusted | T0, T1 and everyday T2 | shell, files, email, calls, external servers, and every T3 step |
+| Hands-free | T0, T1 and T2 | sending messages or posts as you, running code a web page suggested, and every T3 step |
+
+Replacing a file is not destructive: the old version goes to the Recycle Bin
+first, so Reo can rewrite a project without stopping to ask. Commands that
+could wreck the machine are always refused, at every level.
+
+### Listening
+
+Reo listens until you stop talking, not for a fixed number of seconds. Take
+your time - once you have been quiet for a moment (2.5 s by default), it acts.
+A 60-second cap keeps a stuck microphone from listening forever. Both the
+"wait for me to start" time and the pause are in **Settings -> Voice**.
 
 ### If you would rather do it by hand
 
