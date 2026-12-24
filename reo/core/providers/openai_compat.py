@@ -56,7 +56,11 @@ def _translate(exc: Exception, label: str) -> ProviderError:
     if isinstance(exc, openai.AuthenticationError | openai.PermissionDeniedError):
         return ProviderError(f"{label} rejected the API key.", retryable=True, kind="auth")
     if isinstance(exc, openai.RateLimitError):
-        return ProviderError(f"{label} rate limit reached.", retryable=True, kind="rate_limit")
+        # "You exceeded your current quota" is a daily allowance, not a per-minute window:
+        # the router benches such a model for much longer instead of retrying it every minute.
+        spent = "quota" in str(exc).lower()
+        return ProviderError(f"{label} {'quota used up for now' if spent else 'rate limit reached'}.",
+                             retryable=True, kind="rate_limit")
     if isinstance(exc, openai.NotFoundError):
         return ProviderError(f"{label}: model or endpoint not found.", retryable=True, kind="bad_request")
     if isinstance(exc, openai.APIStatusError):

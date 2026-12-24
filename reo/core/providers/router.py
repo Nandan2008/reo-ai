@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, dataclass, field
@@ -24,6 +26,32 @@ FIRST_EVENT_TIMEOUT_S = 12.0
 FIRST_EVENT_TIMEOUT_LOCAL_S = 180.0
 MAX_ALTERNATES = 3
 _MODEL_COOLDOWN_S = 60.0
+# A spent daily quota stays spent for hours; retrying it every minute cost about 3 s on every
+# single reply (six Gemini models refusing one after another before a working one was tried).
+_QUOTA_COOLDOWN_S = 3600.0
+# A stream that has started but then sends nothing for this long has stalled. Without this a
+# half-finished reply hung the run forever (seen: "did u do it" stuck for minutes after a file write).
+STREAM_IDLE_TIMEOUT_S = 60.0
+STREAM_IDLE_TIMEOUT_LOCAL_S = 180.0
+
+
+def preferred_local(models: list[str]) -> str | None:
+    """The local model to fall back on when none is chosen in Settings.
+
+    Reo's own trained brain first (setup downloads it as ".../reo-brain:3b" or
+    ":1.5b"; REO_OLLAMA_MODEL can name another), otherwise the only model there
+    is. Before this, a laptop with more than one Ollama model had no local
+    fallback at all until someone picked one by hand.
+    """
+    wanted = os.environ.get("REO_OLLAMA_MODEL", "").strip()
+    if wanted:
+        for m in models:
+            if m == wanted or m == wanted + ":latest":
+                return m
+    brains = [m for m in models if m.split("/")[-1].split(":")[0] == "reo-brain"]
+    if brains:
+        return brains[0]
+    return models[0] if len(models) == 1 else None
 
 
 @dataclass
@@ -159,8 +187,8 @@ class Router:
             if spec.id == "lmstudio" and isinstance(client, OpenAICompatProvider):
                 loaded = await client.loaded_models()
                 st.model = loaded[0] if loaded else None
-            elif len(st.models) == 1:
-                st.model = st.models[0]
+            else:
+                st.model = preferred_local(st.models)
             st.fast_model = st.model
         else:
             self._auto_select(spec, client, st)
@@ -299,16 +327,31 @@ class Router:
                     except StopAsyncIteration:
                         errors.append(f"{route.provider}: empty response")
                         break
+                    if isinstance(first, Completion) and not first.text.strip() and not first.tool_calls:
+                        # An answer with nothing in it is a failure, not a reply: a local model returned ""
+                        # to "create a website" and the run ended with nothing said or done.
+                        log.warning("%s/%s returned an empty answer; trying next", route.provider, route.model)
+                        errors.append(f"{route.provider}: empty answer")
+                        break
                     produced = True
                     yield route
                     yield first
                     if isinstance(first, Completion):
                         return
-                    async for event in stream:
+                    idle = STREAM_IDLE_TIMEOUT_LOCAL_S if spec.local else STREAM_IDLE_TIMEOUT_S
+                    while True:
+                        try:
+                            event = await asyncio.wait_for(anext(stream), timeout=idle)
+                        except StopAsyncIteration:
+                            return
+                        except TimeoutError as exc:
+                            with contextlib.suppress(Exception):
+                                await stream.aclose()  # let go of the stalled connection
+                            raise ProviderError(f"{spec.label} stopped responding partway through.",
+                                                retryable=False, kind="timeout") from exc
                         yield event
                         if isinstance(event, Completion):
                             return
-                    return
                 except ProviderError as exc:
                     if produced or not exc.retryable:
                         raise
@@ -317,7 +360,8 @@ class Router:
                         await asyncio.sleep(0.4)
                         continue
                     if exc.kind in ("server", "timeout", "bad_request", "rate_limit"):
-                        self._model_cooldowns[(route.provider, route.model)] = time.monotonic() + _MODEL_COOLDOWN_S
+                        bench = _QUOTA_COOLDOWN_S if "quota" in str(exc).lower() else _MODEL_COOLDOWN_S
+                        self._model_cooldowns[(route.provider, route.model)] = time.monotonic() + bench
                     log.warning("%s/%s failed (%s); trying next", route.provider, route.model, exc.kind)
                     errors.append(str(exc))
                     st = self._status.get(route.provider)

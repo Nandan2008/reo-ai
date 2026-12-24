@@ -94,3 +94,104 @@ class UndoableOverwriteTests(unittest.TestCase):
             self.assertEqual(tier, Tier.T2)
             tier, _ = files._classify_write(files.WriteArgs(path=str(Path(d) / "run.bat"), content="x"))
             self.assertEqual(tier, Tier.T3)
+
+
+class PreferredLocalBrainTests(unittest.TestCase):
+    """With no local model chosen in Settings, Reo should fall back on its own trained brain."""
+
+    def setUp(self):
+        import os
+        self.saved = os.environ.pop("REO_OLLAMA_MODEL", None)
+
+    def tearDown(self):
+        import os
+        os.environ.pop("REO_OLLAMA_MODEL", None)
+        if self.saved is not None:
+            os.environ["REO_OLLAMA_MODEL"] = self.saved
+
+    def pick(self, models):
+        from reo.core.providers.router import preferred_local
+        return preferred_local(models)
+
+    def test_reo_brain_wins_over_a_bigger_general_model(self):
+        self.assertEqual(self.pick(["qwen2.5:7b", "reo-brain:latest"]), "reo-brain:latest")
+
+    def test_the_brain_setup_downloads_is_recognised(self):
+        self.assertEqual(self.pick(["llama3:latest", "nandan2008/reo-brain:3b"]), "nandan2008/reo-brain:3b")
+
+    def test_env_choice_wins(self):
+        import os
+        os.environ["REO_OLLAMA_MODEL"] = "qwen2.5:7b"
+        self.assertEqual(self.pick(["qwen2.5:7b", "reo-brain:latest"]), "qwen2.5:7b")
+
+    def test_a_single_model_is_used(self):
+        self.assertEqual(self.pick(["llama3:latest"]), "llama3:latest")
+
+    def test_several_unknown_models_still_need_a_choice(self):
+        self.assertIsNone(self.pick(["qwen2.5:7b", "llama3:latest"]))
+
+
+class RouterStreamFailureTests(unittest.TestCase):
+    """Runs must not hang on a stalled stream or end on an empty answer, and spent quotas stay benched."""
+
+    def make_router(self, behaviours):
+        import asyncio
+        from types import SimpleNamespace
+        from reo.core.providers import router as R
+        from reo.core.providers.base import ProviderError
+
+        class Fake:
+            def __init__(self, how):
+                self.how = how
+
+            async def stream(self, model, system, messages, tools):
+                kind = self.how
+                if kind == "quota":
+                    raise ProviderError("Gemini quota used up for now.", retryable=True, kind="rate_limit")
+                if kind == "empty":
+                    yield R.Completion(text="", tool_calls=[])
+                    return
+                if kind == "stall":
+                    yield R.TextDelta("Working on it")
+                    await asyncio.sleep(10)
+                    return
+                yield R.Completion(text=f"answer from {model}", tool_calls=[])
+
+        rt = R.Router.__new__(R.Router)
+        rt._model_cooldowns, rt._status = {}, {}
+        rt._get_settings = lambda: {"privacy_mode": "cloud"}
+        routes = [R.Route("p", name) for name in behaviours]
+        rt.candidates = lambda role="smart": list(routes)
+        rt.spec = lambda pid: SimpleNamespace(local=False, label="Test provider")
+
+        async def run(role="smart"):
+            order = iter([Fake(how) for how in behaviours.values()])  # routes are walked in this order
+            rt._client = lambda spec: next(order)
+            return [item async for item in R.Router.stream(rt, "", [], [], role)]
+        return rt, run
+
+    def test_an_empty_answer_moves_on_to_the_next_model(self):
+        import asyncio
+        from reo.core.providers.base import Completion
+        rt, run = self.make_router({"blank": "empty", "good": "ok"})
+        out = asyncio.run(run())
+        self.assertEqual([o.text for o in out if isinstance(o, Completion)], ["answer from good"])
+
+    def test_a_spent_quota_is_benched_for_an_hour_not_a_minute(self):
+        import asyncio, time
+        from reo.core.providers import router as R
+        rt, run = self.make_router({"spent": "quota", "good": "ok"})
+        asyncio.run(run())
+        left = rt._model_cooldowns[("p", "spent")] - time.monotonic()
+        self.assertGreater(left, R._MODEL_COOLDOWN_S * 10)
+
+    def test_a_stream_that_stalls_partway_ends_with_an_error_instead_of_hanging(self):
+        import asyncio
+        from unittest import mock
+        from reo.core.providers import router as R
+        from reo.core.providers.base import ProviderError
+        rt, run = self.make_router({"stuck": "stall"})
+        with mock.patch.object(R, "STREAM_IDLE_TIMEOUT_S", 0.2):
+            with self.assertRaises(ProviderError) as caught:
+                asyncio.run(asyncio.wait_for(run(), timeout=5))
+        self.assertIn("stopped responding", str(caught.exception))
