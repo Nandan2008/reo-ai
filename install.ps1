@@ -307,7 +307,7 @@ if (-not $NoStartup) {
 Write-Host ""
 Write-Host "  Done." -ForegroundColor Green
 Write-Host "  Start reo:        double-click run.bat" -ForegroundColor White
-Write-Host "  Talk to it:       hold Ctrl+Alt+R, say something, let go" -ForegroundColor White
+Write-Host "  Talk to it:       press Ctrl+Alt+J, say something, then pause" -ForegroundColor White
 Write-Host "  Change the key:   set-key.ps1" -ForegroundColor DarkGray
 Write-Host "  Everything else:  README.md" -ForegroundColor DarkGray
 Write-Host ""

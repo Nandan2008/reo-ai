@@ -1,18 +1,23 @@
 # Reo — Autonomous Operating Assistant
 
-**Reo** is a local-first Windows desktop AI assistant with a **React + TypeScript Arc Reactor HUD**, a **FastAPI + WebSocket** core, **tiered tool safety (T0–T3)**, **multi-provider model routing**, and **local Ollama fallback (`reo-brain`)**.
+**Reo** is a local-first Windows desktop AI assistant you talk to. It opens apps, builds files and websites, searches the web and remembers what you tell it - with a **React + TypeScript** interface, a **FastAPI + WebSocket** core, **tiered tool safety (T0-T3)**, **multi-provider model routing**, and its own **offline brain (`reo-brain`)** trained for Reo.
 
-![Reo Arc Reactor HUD — Ion Azure](docs/assets/reo-hud-ion.png)
+![Reo's Talk screen in the Ember theme](docs/assets/reo-talk-dark.png)
 
-*Switchable HUD themes (Ion Azure, Holographic Cyan, Sovereign Gold):*
+*The same screen in the Paper theme - Reo follows your Windows light/dark setting, or you can pick one:*
 
-![Reo Arc Reactor HUD — Sovereign Gold](docs/assets/reo-hud-gold.png)
+![Reo's Talk screen in the Paper theme](docs/assets/reo-talk-light.png)
+
+*Settings: privacy mode, theme, and how much Reo does on its own:*
+
+![Reo settings with the Guarded, Trusted and Hands-free autonomy levels](docs/assets/reo-settings-autonomy.png)
 
 ### What Reo Does
-- **Arc Reactor HUD:** Live 3D holographic core, transmission log, quick-action chips, system telemetry, hardware status, net link waveform, and dedicated **Audit**, **Repair**, **Settings**, and **Runs** views.
-- **Safety-First Execution (T0–T3):** Observe (`T0`) and reversible (`T1`) actions run automatically; consequential (`T2`) and destructive (`T3`) actions require interactive user approval with exact arguments and timeout countdowns.
-- **Multi-Provider Routing & Local Fallback:** Benchmarks configured providers (Gemini, Groq, OpenRouter, NVIDIA, Ollama) and falls back to local models when offline or rate-limited.
-- **Voice, Vision & Automation:** Supports wake-word / hotkey voice input, local TTS, screen vision/OCR, Playwright browser automation, routines, timers, and background tasks.
+- **A calm, readable interface:** Talk, Memory, Runs, Audit, Repair and Settings screens, a Steps panel that shows every action Reo takes, live system stats, and the provider that actually answered each reply. Ember (dark) and Paper (light) themes.
+- **You choose how much it asks first:** Guarded, Trusted or **Hands-free**. In Hands-free Reo just gets on with files, projects and commands, and still asks before deleting, sending things in your name, or running code a web page suggested. Replaced files go to the Recycle Bin, so nothing is lost.
+- **Listens until you stop:** take your time - Reo acts once you pause, not after a fixed number of seconds.
+- **Multi-provider routing with an offline brain:** benchmarks the providers you have keys for (Gemini, Groq, OpenRouter, NVIDIA, Anthropic and more), sends big jobs to the most capable one that answers, and falls back to `reo-brain` on your own laptop when the cloud is busy or you are offline. Setup downloads the 3B brain on laptops with a graphics card and the lighter 1.5B one without.
+- **Voice, vision and automation:** wake word or hotkey, local speech, screen reading/OCR, browser automation, routines, timers and background tasks.
 
 ### What Reo Does Not Do (Yet)
 - **macOS / Linux:** Currently Windows-focused (Windows 10/11, Python 3.11+).
@@ -61,7 +66,7 @@ irm https://raw.githubusercontent.com/Nandan2008/reo-ai/HEAD/install.ps1 | iex
 .\install.ps1 -NoBrain
 ```
 
-Then double-click **run.bat**, hold **Ctrl+Alt+R**, and talk.
+Then double-click **run.bat**, press **Ctrl+Alt+J**, and talk.
 
 The only thing it needs from you is a model key. Groq's free tier is enough
 and takes no card. `set-key.ps1` reads it as a secure string, so it is never
