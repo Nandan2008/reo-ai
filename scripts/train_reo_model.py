@@ -37,6 +37,9 @@ CORE_TOOL_NAMES = (
 )
 
 
+MAX_TOOLS = 10
+
+
 def _select_tools_for_row(
     msgs: list[dict], tools_schema: list[dict], seed: int = 0, max_tools: int = 10
 ) -> list[dict]:
@@ -62,13 +65,28 @@ def _select_tools_for_row(
     return [by_name[n] for n in chosen]
 
 
+def _objects_not_strings(msgs: list[dict]) -> list[dict]:
+    """The chat template JSON-encodes arguments itself; a string would be quoted twice."""
+    import copy
+    out = copy.deepcopy(msgs)
+    for m in out:
+        for tc in m.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            if isinstance(fn.get("arguments"), str):
+                try:
+                    fn["arguments"] = json.loads(fn["arguments"])
+                except ValueError:
+                    pass
+    return out
+
+
 def _format_and_tokenize(
     row: dict, tokenizer, tools_schema: list[dict], max_len: int, seed: int = 0
 ):
     """Apply Qwen2.5 chat + tool template and mask non-assistant tokens with -100."""
-    msgs = row["messages"]
+    msgs = _objects_not_strings(row["messages"])
     has_tools = any("tool_calls" in m for m in msgs)
-    row_tools = _select_tools_for_row(msgs, tools_schema, seed=seed) if has_tools else None
+    row_tools = row.get("tools") or (_select_tools_for_row(msgs, tools_schema, seed=seed, max_tools=MAX_TOOLS) if has_tools else None)
     text = tokenizer.apply_chat_template(
         msgs,
         tools=row_tools,
@@ -238,7 +256,13 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--lr", type=float, default=1.5e-4)
     parser.add_argument("--max-len", type=int, default=2048)
+    parser.add_argument("--adapter-dir", default=str(ROOT / "checkpoints" / "reo-lora-adapter"))
+    parser.add_argument("--drop-truncated", action="store_true")
+    parser.add_argument("--load-4bit", action="store_true", help="QLoRA: 4-bit base, for models too big for 8 GB in bf16")
+    parser.add_argument("--max-tools", type=int, default=10)
     args = parser.parse_args()
+    global MAX_TOOLS
+    MAX_TOOLS = args.max_tools
 
     import torch
     from datasets import Dataset
@@ -265,17 +289,29 @@ def main() -> None:
     dtype = torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else (
         torch.float16 if torch.cuda.is_available() else torch.float32
     )
+    quant = None
+    if args.load_4bit:
+        from transformers import BitsAndBytesConfig
+        quant = BitsAndBytesConfig(
+            load_in_4bit=True, bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=dtype, bnb_4bit_use_double_quant=True,
+        )
     model = AutoModelForCausalLM.from_pretrained(
         args.base_model,
         dtype=dtype,
-        device_map="auto" if torch.cuda.is_available() else None,
+        device_map=({"": 0} if args.load_4bit else ("auto" if torch.cuda.is_available() else None)),
+        quantization_config=quant,
         use_kernels=False,
         trust_remote_code=False,
     )
+    if args.load_4bit:
+        from peft import prepare_model_for_kbit_training
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
 
-    print("=== BEFORE TRAINING EVAL ===")
-    for q, a in _quick_eval(model, tokenizer, tools_schema):
-        print(f"  Q: {q}\n  A: {a}\n")
+    if not args.load_4bit:
+        print("=== BEFORE TRAINING EVAL ===")
+        for q, a in _quick_eval(model, tokenizer, tools_schema):
+            print(f"  Q: {q}\n  A: {a}\n")
 
     model.config.use_cache = False
     model.enable_input_require_grads()
@@ -294,12 +330,15 @@ def main() -> None:
         _format_and_tokenize(r, tokenizer, tools_schema, args.max_len, seed=i)
         for i, r in enumerate(rows)
     ]
-    truncated_n = sum(1 for item in tokenized_raw if item.pop("_truncated", False))
+    kept = [not item.pop("_truncated", False) for item in tokenized_raw]
+    truncated_n = kept.count(False)
+    if args.drop_truncated:
+        tokenized_raw = [t for t, keep in zip(tokenized_raw, kept) if keep]
     labeled_tokens = sum(sum(1 for x in item["labels"] if x != -100) for item in tokenized_raw)
     print(f"Tokenized {len(tokenized_raw)} rows | truncated: {truncated_n} | assistant_tokens: {labeled_tokens}")
     train_ds = Dataset.from_list(tokenized_raw)
 
-    adapter_dir = ROOT / "checkpoints" / "reo-lora-adapter"
+    adapter_dir = Path(args.adapter_dir)
     train_args = TrainingArguments(
         output_dir=str(adapter_dir),
         num_train_epochs=args.epochs,
@@ -334,13 +373,22 @@ def main() -> None:
     # Merge LoRA adapter into full deployable weights
     merged_dir = Path(args.out_dir)
     merged_dir.mkdir(parents=True, exist_ok=True)
-    merged = peft_model.merge_and_unload()
+    if args.load_4bit:
+        # A 4-bit model cannot be merged: reload the base in bf16 on the CPU and merge the adapter into that.
+        from peft import PeftModel
+        del peft_model, model, trainer
+        import gc; gc.collect(); torch.cuda.empty_cache()
+        base = AutoModelForCausalLM.from_pretrained(args.base_model, dtype=torch.bfloat16, device_map={"": "cpu"}, use_kernels=False)
+        merged = PeftModel.from_pretrained(base, str(adapter_dir)).merge_and_unload()
+    else:
+        merged = peft_model.merge_and_unload()
     merged.save_pretrained(str(merged_dir), safe_serialization=True)
     tokenizer.save_pretrained(str(merged_dir))
 
-    print("=== AFTER TRAINING EVAL ===")
-    for q, a in _quick_eval(merged, tokenizer, tools_schema):
-        print(f"  Q: {q}\n  A: {a}\n")
+    if not args.load_4bit:
+        print("=== AFTER TRAINING EVAL ===")
+        for q, a in _quick_eval(merged, tokenizer, tools_schema):
+            print(f"  Q: {q}\n  A: {a}\n")
 
     mf = _write_modelfile(merged_dir, COMPACT_SYSTEM)
     print(f"Merged model saved -> {merged_dir}")
