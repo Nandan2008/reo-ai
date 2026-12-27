@@ -206,8 +206,8 @@ def _posix(posix: bool | None) -> bool:
     return sys.platform != "win32" if posix is None else posix
 
 
-# Disguised commands. Freefall's gate tests (github.com/walidboulanouar/freefall, MIT) list 11,000 Windows commands
-# that must never run unchecked, and over a third of them got past the rules above as T2, which runs unasked in
+# Disguised commands. In a test set of 11,000 Windows commands that must never run unchecked, over a third got
+# past the rules above as T2, which runs unasked in
 # Hands-free: "r^m -rf", "('Remove'+'-Item')", "d%x%el", "powerſhell –enc" and words split by invisible characters.
 # Each rule is also checked against decoded readings of the command, so a disguise can only make Reo stricter.
 _INVISIBLE = re.compile(r"[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"

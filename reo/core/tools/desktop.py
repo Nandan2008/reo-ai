@@ -210,7 +210,7 @@ def _close(a: WindowArgs) -> dict:
     return {"close_requested": w["title"]}
 
 
-# T3 so it asks in every mode, Hands-free included: closing can lose unsaved work (Freefall asks for the same reason).
+# T3 so it asks in every mode, Hands-free included: closing can lose unsaved work.
 @tool("window_close", "Ask a window to close. The app may prompt to save; unsaved work can be lost.", WindowArgs,
       Tier.T3, summary=lambda a: f"Close window {_window_label(a)}")
 async def window_close(a: WindowArgs) -> dict:

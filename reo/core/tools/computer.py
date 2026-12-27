@@ -349,7 +349,7 @@ def _classify_hotkey(a: HotkeyArgs) -> tuple[Tier, str]:
     if frozenset(codes) in _HARMLESS:
         return Tier.T1, ""
     if frozenset(codes) in closing:
-        # Freefall's rule: quitting an app or closing a window or tab always asks, in every mode.
+        # Quitting an app or closing a window or tab always asks, in every mode: it can lose unsaved work.
         return Tier.T3, "Closes a window, tab or app, which can lose unsaved work."
     return Tier.T2, "Sends a keyboard shortcut to the active window."
 

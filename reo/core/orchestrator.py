@@ -84,7 +84,7 @@ user which switch to turn on in System Settings → Privacy & Security; do not r
 
 
 # What Reo types into other apps can be a message, an address or worse. The audit log keeps only how much was
-# typed (Freefall's rule: "[typed 12 chars]"); the approval card still shows the text, so the user sees it first.
+# typed ("[typed 12 chars]"); the approval card still shows the text, so the user sees it first.
 _TYPED_ARGS = {"ui_type": "text", "browser_type": "text", "clipboard_write": "text"}
 
 

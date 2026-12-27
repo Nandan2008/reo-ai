@@ -1,4 +1,4 @@
-"""Features taken from Freefall (github.com/walidboulanouar/freefall, MIT)."""
+"""Instant commands, always-ask closing, and privacy of typed text and screenshots."""
 
 import unittest
 

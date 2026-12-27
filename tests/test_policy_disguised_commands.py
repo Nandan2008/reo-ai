@@ -1,4 +1,4 @@
-"""Disguised shell commands, from the kinds in Freefall's gate tests (github.com/walidboulanouar/freefall, MIT).
+"""Disguised shell commands: invisible characters, look-alike letters, escapes and joined strings.
 
 Before this, over a third of them were T2, which Hands-free runs without asking.
 """

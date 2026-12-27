@@ -21,8 +21,8 @@ class Match:
 _PATTERNS: list[tuple[re.Pattern[str], str, dict[str, Any] | None, str]] = []
 
 # -- instant commands --------------------------------------------------------------------------------
-# From Freefall's command grammar (github.com/walidboulanouar/freefall, MIT): everyday moves run in milliseconds
-# with no model call, through the same validation, policy and approval as everything else. Checked first.
+# Everyday moves run in milliseconds with no model call, through the same validation, policy and approval as
+# everything else. Checked first.
 _INSTANT: list[tuple[re.Pattern[str], str, Callable[[tuple[str, ...]], dict[str, Any] | None], str]] = []
 
 
@@ -168,7 +168,7 @@ def _build_spoken(template: str, groups: tuple[str, ...]) -> str:
         return template
 
 
-# The last instant scroll, so "again" and "a little more" can repeat it (Freefall: within 15 seconds).
+# The last instant scroll, so "again" and "a little more" can repeat it within 15 seconds.
 _last_scroll: tuple[float, dict[str, Any]] | None = None
 REPEAT_WINDOW_S = 15.0
 

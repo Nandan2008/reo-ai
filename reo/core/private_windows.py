@@ -1,7 +1,7 @@
 """Black out password manager windows in screenshots before anything sees them.
 
-From Freefall (github.com/walidboulanouar/freefall, MIT): screenshots go to a vision model, often a hosted one, and
-a password manager open on screen would go with them. The visible part of these apps' windows is painted black.
+Screenshots go to a vision model, often a hosted one, and a password manager open on screen would go with them.
+The visible part of these apps' windows is painted black.
 """
 
 from __future__ import annotations

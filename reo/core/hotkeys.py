@@ -58,7 +58,7 @@ class _WindowsHotkeys(threading.Thread):
         user32.UnregisterHotKey(None, 2)
 
     def _watch_escape(self) -> None:
-        """Esc pressed twice within ESC_TWICE_S stops whatever Reo is doing (from Freefall's safety design).
+        """Esc pressed twice within ESC_TWICE_S stops whatever Reo is doing.
 
         Polled rather than hooked: GetAsyncKeyState sees the key without intercepting it, so Esc keeps working in
         every app. The kill handler does nothing when no task is running.
