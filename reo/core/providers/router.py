@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
+from . import local_tools
 from .. import secrets
 from ..config import ProviderSpec, all_specs
 from . import selector
@@ -314,7 +315,9 @@ class Router:
             max_attempts = 2 if not spec.local else 1
             for attempt in range(max_attempts):
                 produced = False
-                stream = client.stream(route.model, system, messages, tools)
+                # A small local model cannot take in 200+ tool schemas: it gets the short list it was trained on.
+                offered = local_tools.for_local(tools) if spec.local else tools
+                stream = client.stream(route.model, system, messages, offered)
                 try:
                     # A hosted model that sends nothing for this long has stalled: move on rather than hang the run.
                     # Local models get much longer because they may still be loading into memory.

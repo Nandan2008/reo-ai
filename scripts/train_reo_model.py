@@ -303,10 +303,19 @@ def main() -> None:
         quantization_config=quant,
         use_kernels=False,
         trust_remote_code=False,
+        attn_implementation="sdpa",  # memory-efficient attention: no full 6k x 6k score matrix per head
     )
+    if torch.cuda.is_available():
+        # Qwen's attention shares key/value heads across query heads. PyTorch's Windows build has no flash attention
+        # and its memory-efficient kernel rejects that layout, so it silently used the plain path, whose memory grows
+        # with the square of the length: 8.7 GB and 81 s for one 4,600-token step. cuDNN's kernel handles it: 4.2 GB, 9 s.
+        torch.backends.cuda.enable_cudnn_sdp(True)
+        torch.backends.cuda.enable_mem_efficient_sdp(True)
+        torch.backends.cuda.enable_math_sdp(False)
     if args.load_4bit:
-        from peft import prepare_model_for_kbit_training
-        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+        # Not prepare_model_for_kbit_training: it copies every non-4-bit weight to float32, and the 311M-parameter
+        # embedding table alone then takes 1.2 GB more, which pushed training out of the 8 GB card into shared memory.
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
 
     if not args.load_4bit:
         print("=== BEFORE TRAINING EVAL ===")
@@ -354,13 +363,29 @@ def main() -> None:
         fp16=(dtype == torch.float16),
         gradient_checkpointing=True,
         gradient_checkpointing_kwargs={"use_reentrant": False},
-        optim="adamw_torch",
+        optim=("paged_adamw_8bit" if args.load_4bit else "adamw_torch"),
         report_to="none",
         remove_unused_columns=False,
     )
 
     collator = DataCollatorForSeq2Seq(tokenizer=tokenizer, padding=True, label_pad_token_id=-100)
-    trainer = Trainer(
+    class ReplyOnlyLoss(Trainer):
+        """Compute the output layer only where a reply token is predicted.
+
+        Each Reo row carries ~4,500 tokens of tool list and instructions that are not trained on. Full logits for
+        that many positions over Qwen's 152k-word vocabulary need several GB, more than an 8 GB card has left.
+        """
+
+        def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+            labels = inputs.pop("labels")
+            assert labels.shape[0] == 1, "batch size 1 only"
+            pos = (labels[0, 1:] != -100).nonzero(as_tuple=True)[0]  # positions whose next token is a reply token
+            out = model(**inputs, logits_to_keep=pos)
+            logits = out.logits[0].float()
+            loss = torch.nn.functional.cross_entropy(logits, labels[0, pos + 1])
+            return (loss, out) if return_outputs else loss
+
+    trainer = ReplyOnlyLoss(
         model=peft_model,
         args=train_args,
         train_dataset=train_ds,

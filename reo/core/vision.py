@@ -40,14 +40,29 @@ def capture_screen(monitor: int = 0, region: tuple[int, int, int, int] | None = 
             else:
                 mon = sct.monitors[min(monitor, len(sct.monitors) - 1)]
             img = sct.grab(mon)
-            return bytes(mss.tools.to_png(img.rgb, img.size))
+            png = bytes(mss.tools.to_png(img.rgb, img.size))
+            origin = (int(mon["left"]), int(mon["top"]))
     except Exception:
         from ..vision_engine import capture_screen_bytes
 
         data, meta = capture_screen_bytes(region=region)
-        if data:
-            return data
-        raise RuntimeError(meta.get("error") or "Screen capture failed")
+        if not data:
+            raise RuntimeError(meta.get("error") or "Screen capture failed")
+        png, origin = data, ((region[0], region[1]) if region else _virtual_origin())
+    from .private_windows import blackout_png
+
+    return blackout_png(png, origin)  # password managers never leave in a screenshot
+
+
+def _virtual_origin() -> tuple[int, int]:
+    import sys
+
+    if sys.platform != "win32":
+        return (0, 0)
+    import ctypes
+
+    m = ctypes.windll.user32.GetSystemMetrics  # type: ignore[attr-defined]
+    return (int(m(76)), int(m(77)))  # SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN
 
 
 def capture_window(title: str = "") -> bytes | None:

@@ -135,9 +135,9 @@ _SHELL_REFUSE: list[tuple[re.Pattern[str], str]] = [
 ]
 
 _SHELL_T3: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"(?i)\b(remove-item|rm|rmdir|rd|del|erase|ri)\b"), "deletes files"),
+    (re.compile(r"(?i)\b(remove-item|rm|rmdir|rd|del|erase|ri|deltree)\b"), "deletes files"),
     # `format` only as a command followed by a drive, not the -Format parameter of other cmdlets
-    (re.compile(r"(?i)\b(format-volume|clear-disk|diskpart|initialize-disk|remove-partition)\b|"
+    (re.compile(r"(?i)\b(format-volume|clear-disk|diskpart|initialize-disk|remove-partition|remove-volume)\b|"
                 r"(?<![-\w])format(\.com)?\s+[a-z]:"),
      "modifies disks or volumes"),
     (re.compile(r"(?i)\b(stop-computer|restart-computer|shutdown(\.exe)?|logoff)\b"), "shuts down or restarts"),
@@ -206,9 +206,59 @@ def _posix(posix: bool | None) -> bool:
     return sys.platform != "win32" if posix is None else posix
 
 
+# Disguised commands. Freefall's gate tests (github.com/walidboulanouar/freefall, MIT) list 11,000 Windows commands
+# that must never run unchecked, and over a third of them got past the rules above as T2, which runs unasked in
+# Hands-free: "r^m -rf", "('Remove'+'-Item')", "d%x%el", "powerſhell –enc" and words split by invisible characters.
+# Each rule is also checked against decoded readings of the command, so a disguise can only make Reo stricter.
+_INVISIBLE = re.compile(r"[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+                        r"\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]")
+_ODD_SPACE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]")
+_DASHES = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2015": "-",
+                         "\u2212": "-", "\ufe63": "-", "\uff0d": "-"})
+
+
+def _readings(command: str) -> list[str]:
+    import unicodedata
+
+    t = unicodedata.normalize("NFKC", command.translate(_DASHES))  # ſ -> s, fullwidth letters -> ASCII
+    t = "".join(c for c in unicodedata.normalize("NFD", t) if not unicodedata.combining(c))
+    t = _ODD_SPACE.sub(" ", _INVISIBLE.sub("", t))
+    t = re.sub(r"\^\r?\n", "", t)  # a caret at the end of a line joins it to the next one
+    t = re.sub(r"[\^`]", "", t)  # cmd caret and PowerShell backtick escapes
+    t = re.sub(r"(?<=\w)(?:\"\"|'')(?=\w)", "", t)  # d""el -> del
+    joined = re.sub(r"""['"]\s*\+\s*['"]""", "", t)  # 'Remove'+'-Item' -> 'Remove-Item'
+    joined = re.sub(r"""\(\s*['"]([\w-]+)['"]\s*\)""", r" \1 ", joined)  # &('Remove-Item') -> & Remove-Item
+    no_vars = re.sub(r"%[^%\s]{1,40}%|![^!\s]{1,40}!", "", joined)  # d%x%el, d!x!el -> del
+    return list(dict.fromkeys([command, t, joined, no_vars]))
+
+
+_SHELL_REFUSE += [
+    # every abbreviation PowerShell accepts for -EncodedCommand (-e, -ec, -en, -enc ... ), quoted or with a colon,
+    # as long as it comes before -File or -Command (after those, the switches belong to the script)
+    (re.compile(r"""(?i)\b(powershell|pwsh)(\.exe)?\b(?:(?!\s['"]?[-/](?:f|fi|fil|file|c|co|com|comm|comma|comman|command)\b|\.ps1\b).)*?"""
+                r"""\s[-/]['"]?e(?:c|n(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)?)?['"]?(?::|\s)\s*"""
+                r"""['"]?[A-Za-z0-9+/=]{3,}"""),
+     "Encoded commands are refused because they cannot be reviewed."),
+]
+_SHELL_T3 += [
+    (re.compile(r"(?i)\b(mshta|rundll32|regsvr32|installutil|msbuild|cscript|wscript|bitsadmin|forfiles|"
+                r"wmic\b.*\bprocess\s+call\s+create)\b|\bcertutil\b.*-(urlcache|decode)"),
+     "runs code through a Windows helper that can bypass checks"),
+    (re.compile(r"(?i)\b(start-process|start|saps)\b.*\b(powershell|pwsh|cmd)(\.exe)?\b"),
+     "starts another shell"),
+    (re.compile(r"(?i)\bnet(\.exe)?\s+stop\b|\bstop-service\b|\bset-service\b.*-startuptype\s+disabled"),
+     "stops a system service"),
+    (re.compile(r"(?i)\b(taskkill|stop-process|spps|tskill)(\.exe)?\b"), "force-closes running programs"),
+    (re.compile(r"(?i)\[scriptblock\]\s*::\s*create\b|\badd-type\b|\binvoke-command\b|\bicm\b"),
+     "builds and runs code at run time"),
+    (re.compile(r"(?i)\bwmic\b.*\b(shadowcopy|delete|call)\b"), "changes the system through WMI"),
+]
+
+
 def shell_refusal(command: str, posix: bool | None = None) -> str | None:
+    readings = _readings(command)
     for pat, why in [*_SHELL_REFUSE, *(_POSIX_REFUSE if _posix(posix) else [])]:
-        if pat.search(command):
+        if any(pat.search(r) for r in readings):
             return why
     return None
 
@@ -216,7 +266,8 @@ def shell_refusal(command: str, posix: bool | None = None) -> str | None:
 def classify_shell(command: str, posix: bool | None = None) -> tuple[Tier, str]:
     """`posix` picks the rule set for a zsh command line; by default it follows the OS Reo runs on."""
     is_posix = _posix(posix)
-    hits = [why for pat, why in [*_SHELL_T3, *(_POSIX_T3 if is_posix else [])] if pat.search(command)]
+    readings = _readings(command)
+    hits = [why for pat, why in [*_SHELL_T3, *(_POSIX_T3 if is_posix else [])] if any(pat.search(r) for r in readings)]
     if hits:
         return Tier.T3, "This command " + "; ".join(dict.fromkeys(hits)) + "."
     return Tier.T2, f"Runs a {'shell' if is_posix else 'PowerShell'} command on your machine."

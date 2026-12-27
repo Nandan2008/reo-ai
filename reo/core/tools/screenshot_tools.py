@@ -51,6 +51,7 @@ def _capture(region: str) -> Path:
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     path = _CLIPS_DIR / f"clip_{ts}.png"
 
+    rect = None
     try:
         if region == "active" and host.IS_MAC:
             rect = host.mac.window_rect()
@@ -66,6 +67,9 @@ def _capture(region: str) -> Path:
     except OSError as exc:  # macOS: screen capture not permitted
         raise ToolError(host.mac.SCREEN_HELP if host.IS_MAC else f"The screen could not be captured: {exc}") from exc
 
+    from ..private_windows import blackout_image
+
+    blackout_image(img, (int(rect[0]), int(rect[1])) if rect else (0, 0))  # never save a password manager
     img.save(str(path), "PNG")
     return path
 

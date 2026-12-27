@@ -301,8 +301,18 @@ _KEYS = {
     "tab": 0x09, "esc": 0x1B, "escape": 0x1B, "space": 0x20, "backspace": 0x08, "delete": 0x2E, "del": 0x2E,
     "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22, "up": 0x26, "down": 0x28, "left": 0x25,
     "right": 0x27, "insert": 0x2D, "printscreen": 0x2C,
+    "plus": 0xBB, "equals": 0xBB, "=": 0xBB, "minus": 0xBD, "-": 0xBD,  # zoom: ctrl+plus, ctrl+minus
     **{f"f{i}": 0x6F + i for i in range(1, 13)},
 }
+
+# Shortcuts that only move around or edit in a way Ctrl+Z undoes: tabs, zoom, history, scrolling keys, copy and
+# paste. These are T1 (reversible), so instant commands like "next tab" don't stop to ask.
+_HARMLESS = {frozenset(_c) for _c in (
+    (0x11, 0x09), (0x11, 0x10, 0x09), (0x11, ord("T")), (0x11, 0x10, ord("T")), (0x11, 0xBB), (0x11, 0xBD),
+    (0x11, ord("0")), (0x11, ord("C")), (0x11, ord("V")), (0x11, ord("X")), (0x11, ord("Z")), (0x11, ord("Y")),
+    (0x11, ord("A")), (0x11, ord("F")), (0x74,), (0x11, ord("R")), (0x12, 0x25), (0x12, 0x27), (0x21,), (0x22,),
+    (0x24,), (0x23,), (0x26,), (0x28,), (0x25,), (0x27,), (0x09,), (0x10, 0x09), (0x1B,), (0x20,),
+)}
 
 
 class HotkeyArgs(Args):
@@ -334,6 +344,13 @@ def _classify_hotkey(a: HotkeyArgs) -> tuple[Tier, str]:
         return Tier.T1, ""  # lock: harmless
     if set(codes) >= {0x11, 0x12, 0x2E}:
         raise ToolError("Ctrl+Alt+Delete cannot be sent by software.")
+    closing = {frozenset({0x12, 0x73}), frozenset({0x11, 0x73}), frozenset({0x11, ord("W")}), frozenset({0x11, ord("Q")}),
+               frozenset({0x11, 0x10, ord("W")}), frozenset({0x11, 0x10, ord("Q")})}
+    if frozenset(codes) in _HARMLESS:
+        return Tier.T1, ""
+    if frozenset(codes) in closing:
+        # Freefall's rule: quitting an app or closing a window or tab always asks, in every mode.
+        return Tier.T3, "Closes a window, tab or app, which can lose unsaved work."
     return Tier.T2, "Sends a keyboard shortcut to the active window."
 
 
@@ -355,3 +372,30 @@ def _hotkey(a: HotkeyArgs) -> dict:
       summary=lambda a: f"Press {a.keys}", classify=_classify_hotkey)
 async def ui_hotkey(a: HotkeyArgs) -> dict:
     return await _run(_hotkey, a)
+
+
+# -- scrolling ---------------------------------------------------------------------------------------
+
+INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL, WHEEL_DELTA = 0, 0x0800, 0x01000, 120
+
+
+class ScrollArgs(Args):
+    direction: str = Field("down", pattern="^(up|down|left|right)$")
+    amount: int = Field(5, ge=1, le=50, description="Wheel notches; about 3 lines each")
+
+
+def _scroll(a: ScrollArgs) -> dict:
+    if not host.IS_WINDOWS:
+        raise host.unsupported("Scrolling")
+    sign = 1 if a.direction in ("up", "right") else -1
+    flag = MOUSEEVENTF_HWHEEL if a.direction in ("left", "right") else MOUSEEVENTF_WHEEL
+    mouse = _MOUSEINPUT(0, 0, ctypes.c_ulong(sign * WHEEL_DELTA * a.amount & 0xFFFFFFFF).value, flag, 0, None)
+    inp = _INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=mouse))
+    ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
+    return {"scrolled": a.direction, "amount": a.amount}
+
+
+@tool("ui_scroll", "Scroll the window under the mouse pointer up, down, left or right.", ScrollArgs, Tier.T1,
+      summary=lambda a: f"Scroll {a.direction}")
+async def ui_scroll(a: ScrollArgs) -> dict:
+    return await _run(_scroll, a)

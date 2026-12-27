@@ -83,6 +83,18 @@ _OS_NOTES = """
 user which switch to turn on in System Settings → Privacy & Security; do not retry until they have.""" if host.IS_MAC else ""
 
 
+# What Reo types into other apps can be a message, an address or worse. The audit log keeps only how much was
+# typed (Freefall's rule: "[typed 12 chars]"); the approval card still shows the text, so the user sees it first.
+_TYPED_ARGS = {"ui_type": "text", "browser_type": "text", "clipboard_write": "text"}
+
+
+def _hide_typed(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+    key = _TYPED_ARGS.get(tool_name)
+    if not key or not isinstance(args.get(key), str):
+        return args
+    return {**args, key: f"[typed {len(args[key])} chars]"}
+
+
 # How many times one tool may run with identical arguments in a single request before Reo refuses.
 MAX_SAME_CALL = 2
 
@@ -409,7 +421,7 @@ class Orchestrator:
                 log.debug("fast-path execution failed for %s: %s; falling back to LLM", fp.tool, payload.get("error"))
             else:
                 result = payload.get("result") if "result" in payload else payload.get("untrusted_content")
-                reply = fp.spoken
+                reply = fp.spoken or "Done."  # instant commands (scroll, next tab) have no line of their own
                 if isinstance(result, dict):
                     if "current" in result:
                         c = result["current"]
@@ -534,7 +546,7 @@ class Orchestrator:
             return self._tool_message(call, {"error": f"Invalid arguments — {problems}"}, is_error=True)
 
         safe_args = json.loads(secrets.redact(json.dumps(tool.dump(args), default=str)))
-        audit = {"run_id": run.id, "tool": tool.name, "args": safe_args}
+        audit = {"run_id": run.id, "tool": tool.name, "args": _hide_typed(tool.name, safe_args)}
         try:
             tier, reason = tool.classify_call(args)
             summary = secrets.redact(tool.summary(args))

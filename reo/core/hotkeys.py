@@ -18,7 +18,8 @@ log = logging.getLogger(__name__)
 
 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x0001, 0x0002, 0x4000
 WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
-VK_J, VK_BACK = 0x4A, 0x08
+VK_J, VK_BACK, VK_ESCAPE = 0x4A, 0x08, 0x1B
+ESC_TWICE_S = 0.8  # two Esc presses this close together stop the running task
 
 
 class _WindowsHotkeys(threading.Thread):
@@ -26,6 +27,7 @@ class _WindowsHotkeys(threading.Thread):
         super().__init__(name="reo-hotkeys", daemon=True)
         self._handlers = {1: on_summon, 2: on_kill}
         self._thread_id: int | None = None
+        self._stopped = False
         self.registered: dict[str, bool] = {}
 
     def run(self) -> None:
@@ -41,6 +43,8 @@ class _WindowsHotkeys(threading.Thread):
         for name, ok in self.registered.items():
             if not ok:
                 log.warning("hotkey %s is already taken by another application", name)
+        threading.Thread(target=self._watch_escape, name="reo-esc-twice", daemon=True).start()
+        self.registered["esc_twice"] = True
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_HOTKEY:
@@ -53,7 +57,33 @@ class _WindowsHotkeys(threading.Thread):
         user32.UnregisterHotKey(None, 1)
         user32.UnregisterHotKey(None, 2)
 
+    def _watch_escape(self) -> None:
+        """Esc pressed twice within ESC_TWICE_S stops whatever Reo is doing (from Freefall's safety design).
+
+        Polled rather than hooked: GetAsyncKeyState sees the key without intercepting it, so Esc keeps working in
+        every app. The kill handler does nothing when no task is running.
+        """
+        import time
+
+        user32 = ctypes.windll.user32
+        was_down, last_press = False, 0.0
+        while not self._stopped:
+            down = bool(user32.GetAsyncKeyState(VK_ESCAPE) & 0x8000)
+            if down and not was_down:
+                now = time.monotonic()
+                if now - last_press <= ESC_TWICE_S:
+                    last_press = 0.0
+                    try:
+                        self._handlers[2]()
+                    except Exception:
+                        log.exception("Esc-twice handler failed")
+                else:
+                    last_press = now
+            was_down = down
+            time.sleep(0.02)
+
     def stop(self) -> None:
+        self._stopped = True
         if self._thread_id:
             ctypes.windll.user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
 
