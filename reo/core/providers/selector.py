@@ -30,7 +30,10 @@ BENCH_TTL_S = 24 * 3600
 # A model that only failed for a passing reason (busy server, rate limit, time-out) is tested again this soon,
 # instead of being written off for a whole day because it was busy for one moment at start-up.
 RETEST_TRANSIENT_S = 15 * 60
-TRANSIENT_ERRORS = frozenset({"server", "rate_limit", "timed out", "timeout"})
+# Not "rate_limit": on free tiers that is a daily allowance, and re-testing every model every 15 minutes
+# because one was rate-limited spent the very requests the working models still had (Gemini's free
+# Flash tier is 20 requests per model per day).
+TRANSIENT_ERRORS = frozenset({"server", "timed out", "timeout"})
 RETRY_DELAY_S = 2.0
 SLOW_MS = 6000  # above this a model is penalised for interactive use
 TOO_SLOW_MS = 15000  # above this it is never picked as the fast model
@@ -53,7 +56,10 @@ _NOT_CHAT = re.compile(
     r"(?i)embed|rerank|retriev|whisper|tts|speech|audio|dall-?e|imagen|image-|-image|video|clip|moderat|guard|"
     r"safety|pii|parse|ocr|translate|detector|calibration|diffusion|realtime|transcri|starcoder|codestral-embed|"
     # Google lists research agents, music, image, video and world models beside its chat models.
-    r"deep-research|lyria|nano-banana|genie|antigravity|veo|robotics|computer-use|\baqa\b"
+    r"deep-research|lyria|nano-banana|genie|antigravity|veo|robotics|computer-use|\baqa\b|"
+    # "live" models stream voice in real time and reject ordinary requests; "customtools" is a variant
+    # of a model already on the list.
+    r"(?<![a-z])live(?![a-z])|customtools"
 )
 
 _TIER_WORDS: list[tuple[str, float]] = [
@@ -110,16 +116,33 @@ def quality(model_id: str) -> float:
 
 
 def shortlist(models: list[str], limit: int = MAX_CANDIDATES) -> list[str]:
-    """Which models to spend a probe on: the most capable, plus the ones most likely to be fast."""
+    """Which models to spend a probe on: the most capable, some mid-sized ones, and some small ones.
+
+    Small models get seats of their own. Free tiers cap each model separately and the big ones run out
+    first: with every slot spent on Pro and Flash models, the only Gemini models still answering (the
+    "lite" ones) were never tried, and Reo decided no Gemini model worked at all.
+    """
     chat = [m for m in models if is_chat_candidate(m)]
     if len(chat) <= limit:
         return chat
-    ranked = sorted(chat, key=quality, reverse=True)
-    top = ranked[: limit * 2 // 3]
-    speedy = [m for m in chat if m not in top and re.search(_TIER_WORDS[2][0] + "|" + _TIER_WORDS[3][0], m.lower())]
-    speedy.sort(key=quality, reverse=True)
-    return top + speedy[: limit - len(top)]
 
+    def tier(m: str) -> int:
+        words = re.sub(r"[-_.]", " ", m.lower().split("/")[-1])
+        if re.search(_TIER_WORDS[3][0], words):
+            return 3
+        return 2 if re.search(_TIER_WORDS[2][0], words) else 1
+
+    ranked = sorted(chat, key=quality, reverse=True)
+    small = [m for m in ranked if tier(m) == 3][: max(3, limit // 4)]
+    mid = [m for m in ranked if tier(m) == 2][: max(3, limit // 4)]
+    picked = [m for m in ranked if m not in small and m not in mid][: limit - len(small) - len(mid)]
+    picked += mid + small
+    for m in ranked:  # fill any seats a missing tier left empty
+        if len(picked) >= limit:
+            break
+        if m not in picked:
+            picked.append(m)
+    return picked[:limit]
 
 def is_transient(bench: "Bench") -> bool:
     """Failed for a reason that may be gone in a minute, rather than because the model cannot do the job."""
@@ -170,11 +193,8 @@ async def benchmark(provider: Provider, models: list[str]) -> list[Bench]:
             if first.error == "server":  # one 503 says the server was busy, not that the model is unusable
                 await asyncio.sleep(RETRY_DELAY_S)
                 first = await probe(provider, model)
-            if not first.tool_ok:
-                return first
-            second = await probe(provider, model)  # a second sample steadies the latency figure
-            if second.tool_ok:
-                first.latency_ms = (first.latency_ms + second.latency_ms) // 2
+            # One sample only: a second one steadied the latency figure but cost every model another
+            # request out of a daily allowance that can be as small as 20.
             return first
 
     return list(await asyncio.gather(*(one(m) for m in shortlist(models))))

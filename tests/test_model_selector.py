@@ -35,6 +35,11 @@ class RetestTests(unittest.TestCase):
         self.assertFalse(selector.needs_retest(busy, now - 60, now))  # not straight away
         self.assertTrue(selector.needs_retest(busy, now - selector.RETEST_TRANSIENT_S, now))
 
+    def test_a_spent_quota_does_not_trigger_a_retest(self) -> None:
+        now = time.time()
+        spent = [{"model": "a", "ok": True, "error": ""}, {"model": "b", "ok": False, "error": "rate_limit"}]
+        self.assertFalse(selector.needs_retest(spent, now - 2 * selector.RETEST_TRANSIENT_S, now))
+
 
 class BusyServerRetryTests(unittest.TestCase):
     def test_one_server_error_is_retried(self) -> None:
@@ -46,7 +51,19 @@ class BusyServerRetryTests(unittest.TestCase):
         with mock.patch.object(selector, "probe", fake_probe), mock.patch.object(selector, "RETRY_DELAY_S", 0):
             [result] = asyncio.run(selector.benchmark(object(), ["models/gemini-3.5-flash"]))
         self.assertTrue(result.tool_ok)
-        self.assertEqual(result.latency_ms, 1000)
+        self.assertEqual(result.latency_ms, 900)
+        self.assertEqual(next(answers).latency_ms, 1100)  # no second sample was spent
+
+    def test_a_working_model_costs_one_request(self) -> None:
+        calls = []
+
+        async def fake_probe(provider, model):
+            calls.append(model)
+            return Bench(model, True, True, 500)
+
+        with mock.patch.object(selector, "probe", fake_probe):
+            asyncio.run(selector.benchmark(object(), ["models/gemini-3.5-flash"]))
+        self.assertEqual(len(calls), 1)
 
     def test_a_rejected_model_is_not_retried(self) -> None:
         calls = []
@@ -195,3 +212,24 @@ class RouterStreamFailureTests(unittest.TestCase):
             with self.assertRaises(ProviderError) as caught:
                 asyncio.run(asyncio.wait_for(run(), timeout=5))
         self.assertIn("stopped responding", str(caught.exception))
+
+
+class ShortlistSeatsTests(unittest.TestCase):
+    """The lite models were the only Gemini ones still answering and were never tested."""
+
+    MODELS = [f"models/gemini-{v}-pro" for v in ("2.5", "3.1", "3.2", "3.3")] + \
+        [f"models/gemini-4-{n}" for n in ("argon", "carbon", "neon", "helium", "hydrogen")] + \
+        [f"models/gemini-{v}-flash" for v in ("2.5", "3.5", "3.6", "3.7", "3.8")] + \
+        ["models/gemini-3.5-flash-lite", "models/gemini-3.1-flash-lite", "models/gemini-2.5-flash-lite",
+         "models/gemini-4-live", "models/gemini-3.8-live", "models/gemini-3.1-pro-preview-customtools"]
+
+    def test_small_models_always_get_tested(self):
+        picked = selector.shortlist(self.MODELS)
+        self.assertLessEqual(len(picked), selector.MAX_CANDIDATES)
+        self.assertIn("models/gemini-3.5-flash-lite", picked)
+        self.assertIn("models/gemini-3.1-flash-lite", picked)
+
+    def test_live_voice_models_are_not_chat_models(self):
+        picked = selector.shortlist(self.MODELS)
+        self.assertFalse([m for m in picked if "live" in m or "customtools" in m])
+        self.assertTrue(selector.is_chat_candidate("models/gemini-3.5-flash"))

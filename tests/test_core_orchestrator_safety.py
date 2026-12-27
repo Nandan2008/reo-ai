@@ -679,5 +679,28 @@ class CoreOrchestratorSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out, "Done, built and opened.")
 
 
+    async def test_the_same_call_repeated_is_refused_and_the_run_stops(self) -> None:
+        """A small model once ran "echo hello" 25 times in a row. The third identical call is refused."""
+        ran: list[str] = []
+
+        async def t1_handler(args: _DummyArgs) -> dict[str, Any]:
+            ran.append(args.value)
+            return {"echo": args.value}
+
+        self._register_test_tool("test_echo", Tier.T1, t1_handler)
+        same = [Completion(text="", tool_calls=[ToolCall(id=f"c{i}", name="test_echo", args={"value": "hello"})])
+                for i in range(10)]
+        orch, router = self._make_orch(same)
+        await orch.submit("open notepad and write hello world")
+        assert orch._task is not None
+        await orch._task
+        self.assertEqual(ran, ["hello", "hello"], "only the first two identical calls may run")
+        self.assertLessEqual(len(router.calls), 4, "the run must stop instead of using all its steps")
+        notices = [m.get("message", "") for m in self.events if m.get("type") == "notice"] \
+            if hasattr(self, "events") else []
+        if notices:
+            self.assertTrue(any("kept repeating" in n for n in notices))
+
+
 if __name__ == "__main__":
     unittest.main()

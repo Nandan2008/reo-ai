@@ -436,20 +436,72 @@ def play(wav: bytes) -> None:
         host.play_wav(wav)
 
 
+def speech_chunks(text: str, rest_max: int = 260) -> list[str]:
+    """Split a reply so speaking can start after the first sentence, not after the whole reply.
+
+    The first chunk is the first sentence on its own (quick to synthesize); the rest is grouped into
+    a few larger chunks so a long answer does not become dozens of separate requests.
+    """
+    sentences = [x.strip() for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x.strip()]
+    if not sentences:
+        return []
+    chunks = [sentences[0]]
+    current = ""
+    for sentence in sentences[1:]:
+        if current and len(current) + 1 + len(sentence) > rest_max:
+            chunks.append(current)
+            current = sentence
+        else:
+            current = f"{current} {sentence}".strip()
+    if current:
+        chunks.append(current)
+    return chunks
+
+
 def say(text: str, settings: dict[str, Any], fallback: Any) -> None:
-    """Speak with the chosen engine without blocking; any failure falls back to the system voice."""
+    """Speak with the chosen engine without blocking; any failure falls back to the system voice.
+
+    Synthesizing and playing overlap: the first sentence plays while the next one is being made, so
+    Reo starts talking about a second after the answer arrives instead of after the whole reply.
+    """
     voice_cfg = settings.get("voice") or {}
     engine_id = str(voice_cfg.get("tts_engine") or "system")
     if engine_id == "system" or not text.strip():
         fallback()
         return
+    model = str(voice_cfg.get("tts_cloud_model") or "")
+    voice = str(voice_cfg.get("tts_cloud_voice") or "")
 
     def run() -> None:
-        try:
-            play(synthesize(text[:900], engine_id, settings, str(voice_cfg.get("tts_cloud_model") or ""),
-                            str(voice_cfg.get("tts_cloud_voice") or "")))
-        except Exception as exc:  # noqa: BLE001 - never leave the user without an answer
-            log.warning("cloud voice failed, using the Windows voice: %s", secrets.redact(str(exc))[:200])
-            fallback()
+        import queue
+        ready: queue.Queue[bytes | BaseException | None] = queue.Queue(maxsize=2)
+
+        def make() -> None:
+            try:
+                for chunk in speech_chunks(text[:900]):
+                    ready.put(synthesize(chunk, engine_id, settings, model, voice))
+                ready.put(None)
+            except BaseException as exc:  # noqa: BLE001 - handed to the player, which decides what to do
+                ready.put(exc)
+
+        threading.Thread(target=make, name="reo-voice-synth", daemon=True).start()
+        played = False
+        while True:
+            item = ready.get()
+            if item is None:
+                return
+            if isinstance(item, BaseException):
+                log.warning("cloud voice failed, using the Windows voice: %s", secrets.redact(str(item))[:200])
+                if not played:  # never repeat what was already said
+                    fallback()
+                return
+            try:
+                play(item)
+                played = True
+            except Exception as exc:  # noqa: BLE001 - never leave the user without an answer
+                log.warning("playing the voice failed: %s", secrets.redact(str(exc))[:200])
+                if not played:
+                    fallback()
+                return
 
     threading.Thread(target=run, name="reo-cloud-voice", daemon=True).start()

@@ -83,6 +83,10 @@ _OS_NOTES = """
 user which switch to turn on in System Settings → Privacy & Security; do not retry until they have.""" if host.IS_MAC else ""
 
 
+# How many times one tool may run with identical arguments in a single request before Reo refuses.
+MAX_SAME_CALL = 2
+
+
 @dataclass
 class Run:
     id: str
@@ -432,6 +436,7 @@ class Orchestrator:
         max_steps = int(settings.get("max_steps", 25))
 
         simple = is_simple_request(text)
+        repeats: dict[str, int] = {}  # the same tool with the same arguments, how many times this run
         for step in range(max_steps):
             await self._set_state("thinking")
             # Short commands start on the fast model; anything that runs past two steps moves to the smart one.
@@ -461,10 +466,28 @@ class Orchestrator:
             if not completion.tool_calls:
                 return
 
+            stuck = None
             for call in completion.tool_calls:
-                result = await self._execute(run, call)
+                key = call.name + json.dumps(call.args, sort_keys=True, default=str)
+                repeats[key] = repeats.get(key, 0) + 1
+                if repeats[key] > MAX_SAME_CALL:
+                    # A small model can call one tool with the same arguments forever (seen: "echo hello"
+                    # 25 times, each needing approval). Refuse the repeat and tell the model why.
+                    result = self._tool_message(call, {"error": (
+                        f"You already ran {call.name} with exactly these arguments {MAX_SAME_CALL} times. "
+                        "Repeating it will not help. Do the next step of the task with a different tool, "
+                        "or tell the user plainly what is blocking you.")}, is_error=True)
+                    if repeats[key] > MAX_SAME_CALL + 1:
+                        stuck = call
+                else:
+                    result = await self._execute(run, call)
                 messages.append(result)
                 await self._db(self.store.add_message, run.conversation_id, result)
+            if stuck is not None:
+                await self._broadcast(msg("notice", level="warn", message=(
+                    f"Stopped: Reo kept repeating the same step ({stuck.name}) "
+                    "without getting anywhere. The model answering right now may be too small for this task.")))
+                return
 
         await self._broadcast(msg("notice", level="warn",
                                   message=f"Stopped after {max_steps} steps. Say “continue” to carry on."))

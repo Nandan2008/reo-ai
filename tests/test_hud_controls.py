@@ -255,3 +255,15 @@ class WifiToolTests(unittest.TestCase):
                 mock.patch.object(st.subprocess, "run", return_value=done) as run:
             self.assertEqual(st._wifi(st.WifiArgs(enable=True)), {"wifi": "enabled"})
         self.assertIn("admin=enabled", run.call_args[0][0])
+
+
+class SpeechChunkTests(unittest.TestCase):
+    def test_the_first_sentence_is_spoken_on_its_own_so_talking_starts_sooner(self):
+        from reo.core.speech import speech_chunks
+        chunks = speech_chunks("Done. I built the site with a hero, pricing and a contact form. Want me to open it?")
+        self.assertEqual(chunks[0], "Done.")
+        self.assertEqual(" ".join(chunks), "Done. I built the site with a hero, pricing and a contact form. Want me to open it?")
+
+    def test_a_long_reply_is_a_few_chunks_not_one_per_sentence(self):
+        from reo.core.speech import speech_chunks
+        self.assertLessEqual(len(speech_chunks(" ".join(["This is one sentence."] * 30))), 4)
