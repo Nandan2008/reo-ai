@@ -93,7 +93,10 @@ for p, path in [("what's in my notes.txt", "~/Documents/notes.txt"), ("read my t
 for p, path in [("what's on my desktop", "~/Desktop"), ("list my downloads", "~/Downloads"), ("show my documents folder", "~/Documents")]:
     s(p, "files_list", {"path": path})
 for p, path in [("open my downloads folder", "~/Downloads"), ("open the documents folder", "~/Documents"),
-                ("open resume.pdf from my desktop", "~/Desktop/resume.pdf")]:
+                ("open resume.pdf from my desktop", "~/Desktop/resume.pdf"), ("open my pictures folder", "~/Pictures"),
+                ("open the videos folder", "~/Videos"), ("open my music folder", "~/Music"),
+                ("open the projects folder on my desktop", "~/Desktop/projects"),
+                ("show me my documents in file explorer", "~/Documents"), ("open the reo workspace folder", "~/reo-workspace")]:
     s(p, "files_open", {"path": path}, "Opened it.", {"opened": path})
 for p, q in [("find my resume", "resume"), ("where is my invoice file", "invoice"), ("find the photos from goa", "goa")]:
     s(p, "file_find", {"query": q})
@@ -140,10 +143,21 @@ for p, m, mins in [("remind me to drink water in 30 minutes", "Drink water", 30)
 s("remind me at 6 pm to go to the gym", "reminder_set", {"message": "Go to the gym", "time": "18:00"}, "I'll remind you at 6 PM.", {"set": True})
 for p, t in [("remember that my favourite colour is blue", "The user's favourite colour is blue."),
              ("remember my wifi router is in the hall", "The Wi-Fi router is in the hall."),
-             ("note that I prefer dark mode", "The user prefers dark mode.")]:
+             ("note that I prefer dark mode", "The user prefers dark mode."),
+             # Dates and names stay exactly as the user said them.
+             ("remember that my mom's birthday is on 12 june", "The user's mom's birthday is on 12 june."),
+             ("remember my exam is on 3 march", "The user's exam is on 3 march."),
+             ("remember that my dentist appointment is on 21 august", "The user's dentist appointment is on 21 august."),
+             ("remember my best friend's name is arjun", "The user's best friend's name is arjun."),
+             ("remember that our anniversary is on 9 november", "The user's anniversary is on 9 november."),
+             ("don't forget that my car service is due on 15 july", "The user's car service is due on 15 july.")]:
     s(p, "memory_remember", {"text": t}, "Got it, I'll remember that.", {"saved": True})
 for p, q in [("what's my favourite colour", "favourite colour"), ("do you remember where my router is", "router"),
-             ("what do you know about me", "user")]:
+             ("what do you know about me", "user"),
+             # Personal facts come from memory, never a file search.
+             ("when is my mom's birthday", "mom's birthday"), ("when's my exam", "exam"),
+             ("what's my best friend's name", "best friend"), ("when is our anniversary", "anniversary"),
+             ("when is my car service due", "car service"), ("did I tell you when my dentist appointment is", "dentist")]:
     s(p, "memory_recall", {"query": q})
 for p, q in [("research the best laptops for students in 2026", "best laptops for students in 2026"),
              ("do a deep dive on solid state batteries", "solid state batteries"),
@@ -229,6 +243,22 @@ MULTI: list[dict] = [
                ("files_write", {"path": "~/Desktop/hello.txt", "content": "hello world\n"}, {"written": "~/Desktop/hello.txt"}),
                ("files_open", {"path": "~/Desktop/hello.txt"}, {"opened": "~/Desktop/hello.txt"})],
      "reply": "Typing into Notepad failed, so I saved hello world in hello.txt on your Desktop and opened it there."},
+    # The same tool fails twice: stop and tell the user, no third try.
+    {"user": "open calculator and type 25 times 4",
+     "steps": [("apps_open", {"name": "calc"}, {"opened": "calc"}),
+               ("ui_snapshot", {}, {"error": "The tool failed unexpectedly."}),
+               ("ui_snapshot", {}, {"error": "The tool failed unexpectedly."})],
+     "reply": "Calculator is open, but I can't read its window right now, so I couldn't type into it. 25 times 4 is 100."},
+    {"user": "open word and write a letter to my landlord",
+     "steps": [("apps_open", {"name": "word"}, {"opened": "word"}),
+               ("ui_snapshot", {}, {"error": "The tool failed unexpectedly."}),
+               ("ui_snapshot", {}, {"error": "The tool failed unexpectedly."})],
+     "reply": "Word is open, but I can't see its window to type into it. Want me to save the letter as a file on your Desktop instead?"},
+    {"user": "click the play button on spotify",
+     "steps": [("apps_open", {"name": "spotify"}, {"opened": "spotify"}),
+               ("ui_click", {"ref": "e4"}, {"error": "The tool failed unexpectedly."}),
+               ("ui_click", {"ref": "e4"}, {"error": "The tool failed unexpectedly."})],
+     "reply": "Clicking in Spotify failed twice, so I stopped. You can say pause or play and I'll use the media keys instead."},
     # A refusal or missing permission: report it, do not loop.
     {"user": "delete everything in my downloads folder",
      "steps": [("files_list", {"path": "~/Downloads"}, {"entries": [{"name": "setup.exe"}, {"name": "photo.jpg"}, {"name": "report.pdf"}]}),
