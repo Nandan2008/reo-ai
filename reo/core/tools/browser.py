@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from ..config import DATA_DIR
 from ..policy import Tier, normalise_web_url, spends_money
@@ -223,6 +223,11 @@ async def browser_read(a: ReadArgs) -> dict:
 
 class RefArgs(Args):
     ref: str = Field(..., pattern=r"^b\d{1,4}$", description="Ref from the latest browser_snapshot")
+
+    @field_validator("ref", mode="after")
+    @classmethod
+    def _plain_ref(cls, v: str | None) -> str | None:
+        return None if v is None else v[0] + str(int(v[1:]))  # "e001" means e1: models pad numbers
 
 
 # The label of each ref in the latest snapshot, so a click can be checked before it runs.

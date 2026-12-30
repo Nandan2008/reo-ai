@@ -82,12 +82,12 @@ def _p(pattern: str, tool: str, args: dict[str, Any] | None, spoken: str) -> Non
 
 
 # Volume
-_p(r"^(?:set\s+)?volume\s+(?:to\s+)?(\d{1,3})(?:\s*%)?$", "volume_set",
+_p(r"^(?:set\s+)?(?:the\s+)?(?:volume|sound)\s+(?:to\s+|at\s+)?(\d{1,3})(?:\s*(?:%|percent))?$", "volume_set",
    None, "Setting volume to {0}%.")
-_p(r"^(?:turn\s+)?(?:volume\s+)?(?:up|louder)(?:\s+(\d{1,3}))?$", "volume_set",
-   {"change": 10}, "Turning volume up.")
-_p(r"^(?:turn\s+)?(?:volume\s+)?(?:down|quieter|softer)(?:\s+(\d{1,3}))?$", "volume_set",
-   {"change": -10}, "Turning volume down.")
+_p(r"^(?:turn\s+)?(?:the\s+)?(?:volume|sound)?\s*(?:up|louder)(?:\s+(?:the\s+)?(?:volume|sound))?(?:\s+(?:by\s+)?(\d{1,3}))?(?:\s*%)?$",
+   "volume_set", {"change": 10}, "Turning volume up.")
+_p(r"^(?:turn\s+)?(?:the\s+)?(?:volume|sound)?\s*(?:down|quieter|softer)(?:\s+(?:the\s+)?(?:volume|sound))?(?:\s+(?:by\s+)?(\d{1,3}))?(?:\s*%)?$",
+   "volume_set", {"change": -10}, "Turning volume down.")
 _p(r"^mute$", "volume_set", {"mute": True}, "Muted.")
 _p(r"^unmute$", "volume_set", {"mute": False}, "Unmuted.")
 
@@ -111,11 +111,6 @@ _p(r"^(?:lock|lock\s+(?:the\s+)?(?:pc|computer|screen))$", "power_lock", {}, "Lo
 _p(r"^(?:sleep|go\s+to\s+sleep|sleep\s+(?:the\s+)?(?:pc|computer))$", "power_action", {"action": "sleep"},
    "Putting the computer to sleep.")
 
-# Apps
-_p(r"^open\s+(.+)$", "apps_open", None, "Opening {0}.")
-_p(r"^(?:launch|start|run)\s+(.+)$", "apps_open", None, "Launching {0}.")
-_p(r"^close\s+(.+)$", "window_close", None, "Closing {0}.")
-
 # Screenshot
 _p(r"^(?:take\s+a\s+)?screenshot$", "screen_capture", {}, "Taking a screenshot.")
 
@@ -128,6 +123,35 @@ _p(r"^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(.+)$", "timer_set", None, "Setting
 _p(r"^(?:start\s+)?stopwatch$", "stopwatch", {"action": "start"}, "Stopwatch started.")
 _p(r"^stop\s+stopwatch$", "stopwatch", {"action": "stop"}, "Stopwatch stopped.")
 _p(r"^lap$", "stopwatch", {"action": "lap"}, "Lap recorded.")
+
+# Painting: Reo paints the picture in a new Paint window. A subject it has no picture for goes to the brain.
+_p(r"^(?:(?:open|use|start)\s+(?:ms\s*)?paint\s+and\s+)?(?:paint|draw|sketch)(?:\s+me)?(?:\s+(.+?))?"
+   r"(?:\s+(?:in|on|using|with)\s+(?:ms\s*)?paint)?$", "paint_picture", None, "Painting {0}.")
+
+# Well-known websites open in the browser, not as an installed app with a similar name.
+_SITES = {
+    "youtube": "https://www.youtube.com", "github": "https://github.com", "gmail": "https://mail.google.com",
+    "google": "https://www.google.com", "google maps": "https://maps.google.com", "maps": "https://maps.google.com",
+    "google drive": "https://drive.google.com", "drive": "https://drive.google.com", "amazon": "https://www.amazon.in",
+    "flipkart": "https://www.flipkart.com", "facebook": "https://www.facebook.com", "instagram": "https://www.instagram.com",
+    "twitter": "https://x.com", "x": "https://x.com", "linkedin": "https://www.linkedin.com", "reddit": "https://www.reddit.com",
+    "wikipedia": "https://www.wikipedia.org", "netflix": "https://www.netflix.com", "chatgpt": "https://chatgpt.com",
+    "stack overflow": "https://stackoverflow.com", "stackoverflow": "https://stackoverflow.com",
+    "google docs": "https://docs.google.com", "google sheets": "https://sheets.google.com",
+    "outlook": "https://outlook.live.com", "hotstar": "https://www.hotstar.com", "prime video": "https://www.primevideo.com",
+}
+_p(r"^(?:open|go\s+to|launch)\s+(?:the\s+)?(" + "|".join(sorted((re.escape(k) for k in _SITES), key=len, reverse=True))
+   + r")(?:\s+(?:website|site|page))?$", "browser_open", None, "Opening {0}.")
+
+# The user's own folders
+_p(r"^open\s+(?:my\s+|the\s+)?(desktop|documents|downloads|pictures|music|videos)(?:\s+folder)?$", "files_open",
+   None, "Opening your {0} folder.")
+
+# Apps: one plain name only. "open notepad and write a poem" or "open the report in word" needs the brain.
+_APP = r"((?:(?!\b(?:and|then|in|on|with|to|for|from|folder|file|page|website|tab|tabs)\b)[\w.+'-]+\s*){1,4})"
+_p(r"^open\s+" + _APP + r"$", "apps_open", None, "Opening {0}.")
+_p(r"^(?:launch|start|run)\s+" + _APP + r"$", "apps_open", None, "Launching {0}.")
+_p(r"^close\s+" + _APP + r"$", "window_close", None, "Closing {0}.")
 
 
 def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[str, ...]) -> dict[str, Any]:
@@ -148,6 +172,15 @@ def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[st
 
     if tool == "weather_get" and groups and groups[0]:
         return {"location": groups[0].strip()}
+
+    if tool == "browser_open" and groups and groups[0]:
+        return {"url": _SITES[groups[0].strip().lower()]}
+
+    if tool == "paint_picture":
+        return {"subject": (groups[0] or "something").strip() if groups else "something"}
+
+    if tool == "files_open" and groups and groups[0]:
+        return {"path": groups[0].strip().lower()}
 
     if tool in ("apps_open", "window_close") and groups and groups[0]:
         name = groups[0].strip()

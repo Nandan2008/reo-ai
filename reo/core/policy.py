@@ -105,10 +105,81 @@ _MACOS_ROOTS = ["/system", "/library", "/applications", "/bin", "/sbin", "/usr/b
 _SYSTEM_ROOTS = _WINDOWS_ROOTS if sys.platform == "win32" else _MACOS_ROOTS
 
 
+_KNOWN_FOLDER_IDS = {
+    "desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", "documents": "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}",
+    "downloads": "{374DE290-123F-4565-9164-39C4925E467B}", "pictures": "{33E28130-4E1E-4676-835A-98395C3BC3BB}",
+    "music": "{4BD8D571-6D19-48D3-BE97-422220080E43}", "videos": "{18989B1D-99B5-455B-841C-AB7C74E4DDFC}",
+}
+_known_cache: dict[str, Path | None] = {}
+
+
+def known_folder(name: str) -> Path | None:
+    """Where Windows really keeps the user's Desktop, Documents, Downloads, Pictures, Music or Videos.
+
+    These are often moved (OneDrive moves Desktop, Documents and Pictures), so ~/Desktop can be the wrong
+    folder: one Explorer does not show as the Desktop.
+    """
+    key = name.lower()
+    if key not in _KNOWN_FOLDER_IDS or sys.platform != "win32":
+        return None
+    if key not in _known_cache:
+        found: Path | None = None
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            class _GUID(ctypes.Structure):
+                _fields_ = [("d1", ctypes.c_ulong), ("d2", ctypes.c_ushort), ("d3", ctypes.c_ushort),
+                            ("d4", ctypes.c_ubyte * 8)]
+
+            u = uuid.UUID(_KNOWN_FOLDER_IDS[key])
+            guid = _GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+            out = ctypes.c_wchar_p()
+            shell32 = ctypes.windll.shell32
+            shell32.SHGetKnownFolderPath.argtypes = [ctypes.POINTER(_GUID), wintypes.DWORD, wintypes.HANDLE,
+                                                     ctypes.POINTER(ctypes.c_wchar_p)]
+            if shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(out)) == 0 and out.value:
+                found = Path(out.value)
+            ctypes.windll.ole32.CoTaskMemFree(out)
+        except Exception:  # noqa: BLE001 - fall back to the plain profile folder
+            found = None
+        _known_cache[key] = found
+    return _known_cache[key]
+
+
+def _redirect_known_folder(expanded: str) -> str:
+    """Point ~/Desktop (and the other user folders) at where Windows really keeps them.
+
+    A bare "Downloads" or "Desktop/notes.txt" means the user's folder, not a folder of that name wherever Reo
+    happens to be running.
+    """
+    if sys.platform != "win32" or not expanded:
+        return expanded
+    home = Path(os.path.expanduser("~"))
+    p = Path(expanded)
+    if p.is_absolute():
+        try:
+            rel = p.relative_to(home)
+        except ValueError:
+            return expanded
+    else:
+        rel = p
+    parts = rel.parts
+    if not parts:
+        return expanded
+    real = known_folder(parts[0])
+    if real is None:
+        return expanded
+    if p.is_absolute() and real == home / parts[0]:
+        return expanded
+    return str(real.joinpath(*parts[1:]))
+
+
 def canonical(path: str) -> Path:
     """Expand and resolve a user/model supplied path before any policy check (SEC-7)."""
     expanded = os.path.expandvars(os.path.expanduser(path.strip().strip('"')))
-    return Path(expanded).resolve(strict=False)
+    return Path(_redirect_known_folder(expanded)).resolve(strict=False)
 
 
 def is_sensitive_path(path: Path) -> bool:

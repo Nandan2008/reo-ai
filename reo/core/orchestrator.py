@@ -88,6 +88,34 @@ user which switch to turn on in System Settings → Privacy & Security; do not r
 _TYPED_ARGS = {"ui_type": "text", "browser_type": "text", "clipboard_write": "text"}
 
 
+_BLOB_KEYS = ("image_base64", "base64", "png_base64", "jpeg_base64", "screenshot_base64", "data_base64")
+_BASE64_RE = re.compile(r"^[A-Za-z0-9+/=]{2000,}$")
+
+
+def _without_blobs(value: Any) -> Any:
+    """Tool results as the brain sees them: images and other large encoded data become a short note.
+
+    A screenshot is megabytes of base64; read as text it costs a fortune and a model can answer with gibberish.
+    """
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if isinstance(v, str) and (k.lower() in _BLOB_KEYS or (len(v) > 2000 and _BASE64_RE.match(v[:4000]))):
+                out[k] = f"[{len(v) * 3 // 4} bytes of encoded data, not shown]"
+            else:
+                out[k] = _without_blobs(v)
+        return out
+    if isinstance(value, list):
+        return [_without_blobs(v) for v in value]
+    return value
+
+
+def _a_or_an(thing: str) -> str:
+    if thing.endswith("s") or thing in ("scene", "landscape", "garden", "village"):
+        return "a " + thing if thing in ("scene", "landscape", "garden", "village") else thing
+    return ("an " if thing[:1] in "aeiou" else "a ") + thing
+
+
 def _hide_typed(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
     key = _TYPED_ARGS.get(tool_name)
     if not key or not isinstance(args.get(key), str):
@@ -376,6 +404,30 @@ class Orchestrator:
                     pending.future.set_result(("deny", False))
         return final_text
 
+    async def _design_picture(self, subject: str) -> list[Any] | None:
+        """Ask the brain for a picture of the subject made of shapes. None when it cannot give a usable one."""
+        from .tools.drawing import DESIGN_PROMPT, parse_design
+
+        async def ask() -> str:
+            text = ""
+            async for event in self.router.stream(DESIGN_PROMPT, [{"role": "user", "content": f"Draw: {subject}"}],
+                                                  [], "smart"):
+                if isinstance(event, Completion):
+                    text = event.text
+            return text
+
+        for _ in range(2):  # a second try when the first reply is not usable JSON
+            try:
+                shapes = parse_design(await asyncio.wait_for(ask(), timeout=120))
+            except (TimeoutError, ProviderError):
+                return None
+            except Exception:  # noqa: BLE001 - a design failure must not break the run
+                log.exception("designing a picture failed")
+                return None
+            if shapes:
+                return shapes
+        return None
+
     async def _model_turn_headless(self, system: str, messages: list[dict[str, Any]],
                                     schemas: list[dict[str, Any]]) -> tuple[Completion, 'Route']:
         route = None
@@ -409,11 +461,35 @@ class Orchestrator:
                 payload = {}
             if tool_msg.get("is_error"):
                 if run.denied or payload.get("refused_by_policy"):
-                    reply = str(payload.get("error") or "Action was not allowed.")
+                    # The denial's error is written for the model ("Stop here: ..."); the user gets a plain line.
+                    reply = ("Okay, I left it as it is." if run.denied
+                             else str(payload.get("error") or "Action was not allowed."))
                     await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path",
                                               provider_label="Fast Path", model="local"))
                     assistant_msg = {"role": "assistant", "content": reply}
                     await self._db(self.store.add_message, run.conversation_id, assistant_msg)
+                    await self._broadcast(msg("assistant.delta", run_id=run.id, text=reply))
+                    await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=False, has_tools=False,
+                                              input_tokens=0, output_tokens=0))
+                    return
+                if fp.tool == "paint_picture" and "no ready picture" in str(payload.get("error", "")):
+                    # No ready picture: the brain designs one from shapes and Reo paints that. Left to itself
+                    # in Paint, a small brain only clicks around the toolbar.
+                    from .tools.drawing import cannot_paint
+                    subject = str(fp.args.get("subject", ""))
+                    reply = cannot_paint(subject)
+                    shapes = await self._design_picture(subject)
+                    if shapes:
+                        painted = await self._execute(run, ToolCall(
+                            id=f"fp_{uuid.uuid4().hex[:8]}", name="paint_picture",
+                            args={"subject": subject, "shapes": [sh.model_dump(exclude_none=True) for sh in shapes]}))
+                        if not painted.get("is_error"):
+                            reply = f"I painted {subject} in Paint."
+                        elif run.denied:
+                            reply = "Okay, I left it as it is."
+                    await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path",
+                                              provider_label="Fast Path", model="local"))
+                    await self._db(self.store.add_message, run.conversation_id, {"role": "assistant", "content": reply})
                     await self._broadcast(msg("assistant.delta", run_id=run.id, text=reply))
                     await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=False, has_tools=False,
                                               input_tokens=0, output_tokens=0))
@@ -430,8 +506,20 @@ class Orchestrator:
                                  f"Wind {c.get('wind', '')}.")
                     elif "stdout" in result:
                         reply = result["stdout"].strip() or fp.spoken
-                    elif "level" in result:
-                        reply = f"Volume at {result.get('level', '?')}%."
+                    elif ("level" in result or "volume_percent" in result) and "mute" in fp.args:
+                        reply = "Muted." if result.get("muted") else (
+                            f"Unmuted. Volume is at {result.get('volume_percent', result.get('level', '?'))}%.")
+                    elif "level" in result or "volume_percent" in result:
+                        level = result.get("volume_percent", result.get("level", "?"))
+                        reply = f"Volume at {level}%." + (" It's muted." if result.get("muted") else "")
+                    elif fp.tool == "clipboard_read":
+                        clip = str(result.get("text") or result.get("content") or "").strip()
+                        reply = (f"Your clipboard has: {clip[:300]}" + ("…" if len(clip) > 300 else "")) if clip \
+                            else "Your clipboard is empty."
+                    elif fp.tool == "paint_picture" and result.get("painted"):
+                        reply = f"I painted {_a_or_an(str(result['painted']))} in Paint."
+                    elif fp.tool == "apps_open" and result.get("opened"):
+                        reply = f"Opening {result['opened']}."  # the app it found, not a misspelling of it
                 await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path",
                                           provider_label="Fast Path", model="local"))
                 assistant_msg = {"role": "assistant", "content": reply}
@@ -528,7 +616,7 @@ class Orchestrator:
 
     def _tool_message(self, call: ToolCall, payload: dict[str, Any], *, is_error: bool) -> dict[str, Any]:
         return {"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": is_error,
-                "content": json.dumps(payload, default=str, ensure_ascii=False)}
+                "content": json.dumps(_without_blobs(payload), default=str, ensure_ascii=False)}
 
     async def _execute(self, run: Run, call: ToolCall) -> dict[str, Any]:
         tool = tools.REGISTRY.get(call.name)

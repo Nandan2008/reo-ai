@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from .. import host
 from ..policy import Tier, spends_money
@@ -164,6 +164,11 @@ def _resolve(ref: str) -> Any:
 
 class ClickArgs(Args):
     ref: str = Field(..., pattern=r"^e\d{1,4}$", description="Ref from the latest ui_snapshot")
+
+    @field_validator("ref", mode="after")
+    @classmethod
+    def _plain_ref(cls, v: str | None) -> str | None:
+        return None if v is None else v[0] + str(int(v[1:]))  # "e001" means e1: models pad numbers
     double: bool = False
     right: bool = False
 
@@ -252,6 +257,11 @@ def _type_unicode(text: str) -> None:
 class TypeArgs(Args):
     text: str = Field(..., min_length=1, max_length=5000)
     ref: str | None = Field(None, pattern=r"^e\d{1,4}$", description="Field to type into; omit to type at the cursor")
+
+    @field_validator("ref", mode="after")
+    @classmethod
+    def _plain_ref(cls, v: str | None) -> str | None:
+        return None if v is None else v[0] + str(int(v[1:]))  # "e001" means e1: models pad numbers
     clear: bool = Field(False, description="Replace the field's current contents")
     enter: bool = Field(False, description="Press Enter afterwards")
 

@@ -55,6 +55,8 @@ def _volume(a: VolumeArgs) -> dict:
             vol.SetMasterVolumeLevelScalar(target / 100, None)
         if a.mute is not None:
             vol.SetMute(1 if a.mute else 0, None)
+        elif target is not None and target > 0 and (a.percent is not None or (a.change or 0) > 0):
+            vol.SetMute(0, None)  # asking for a level, or louder, means the user wants to hear it
         return {"volume_percent": round(vol.GetMasterVolumeLevelScalar() * 100), "muted": bool(vol.GetMute())}
     except ModuleNotFoundError:
         if a.percent is None:

@@ -15,7 +15,7 @@ LOCAL_TOOLS: tuple[str, ...] = (
     # apps and windows
     "apps_open", "window_close", "window_focus", "windows_list",
     # typing and clicking in any app
-    "ui_snapshot", "ui_type", "ui_click", "ui_hotkey",
+    "ui_snapshot", "ui_type", "ui_click", "ui_hotkey", "ui_drag", "ui_draw", "paint_picture",
     # the web
     "browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_read",
     "youtube_play", "music_play", "media_control",
@@ -24,7 +24,7 @@ LOCAL_TOOLS: tuple[str, ...] = (
     "shell_run",
     # the computer
     "volume_set", "brightness_set", "wifi_toggle", "bluetooth_toggle", "power_lock", "system_status",
-    "screen_capture",
+    "screen_capture", "screen_describe",
     # everyday help
     "weather_get", "timer_set", "reminder_set", "memory_remember", "memory_recall", "deep_research",
 )

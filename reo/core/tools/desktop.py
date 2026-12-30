@@ -58,7 +58,7 @@ def _match_apps(query: str, limit: int = 8) -> list[dict[str, str]]:
             score = 1.5 + len(q) / max(len(name), 1)
         else:
             score = difflib.SequenceMatcher(None, q, name).ratio()
-            if score < 0.6:
+            if score < 0.75:  # "calculatr" is 0.95 to Calculator; "github" is only 0.62 to Git GUI
                 continue
         scored.append((score, app))
     scored.sort(key=lambda s: (-s[0], len(s[1]["name"])))
