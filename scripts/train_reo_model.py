@@ -267,6 +267,7 @@ def main() -> None:
     import torch
     from datasets import Dataset
     from peft import LoraConfig, get_peft_model
+    from transformers.trainer_utils import get_last_checkpoint
     from transformers import AutoModelForCausalLM, AutoTokenizer, DataCollatorForSeq2Seq, Trainer, TrainingArguments
 
     from scripts.build_training_data import COMPACT_SYSTEM, build_dataset
@@ -358,7 +359,10 @@ def main() -> None:
         warmup_steps=10,
         weight_decay=0.01,
         logging_steps=5,
-        save_strategy="no",
+        # Save points, so a sleep, restart or crash resumes here instead of starting over.
+        save_strategy="steps",
+        save_steps=25,
+        save_total_limit=2,
         bf16=(dtype == torch.bfloat16),
         fp16=(dtype == torch.float16),
         gradient_checkpointing=True,
@@ -391,7 +395,10 @@ def main() -> None:
         train_dataset=train_ds,
         data_collator=collator,
     )
-    result = trainer.train()
+    last = get_last_checkpoint(str(adapter_dir)) if adapter_dir.is_dir() else None
+    if last:
+        print(f"Resuming from {last}")
+    result = trainer.train(resume_from_checkpoint=last)
     print(f"Training completed in {time.time() - t0:.1f}s | train_loss={result.training_loss:.4f}")
     peft_model.save_pretrained(str(adapter_dir))
 
