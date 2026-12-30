@@ -312,3 +312,28 @@ def normalise_web_url(raw: str) -> str | None:
     if not (_HOST_RE.match(host) or re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host)):
         return None
     return url
+
+
+# ---------------------------------------------------------------------------------------------
+# Spending money: a click on a buy, pay or order button always asks, in every mode
+# ---------------------------------------------------------------------------------------------
+
+_SPENDS_RE = re.compile(
+    r"(?ix) \b(?: buy | purchase | pay | donate | checkout\s*(?:&|and)\s*pay | 1-click"
+    r" | (?:place|confirm|complete|submit|finish)\s+(?:my\s+|your\s+|the\s+)?(?:order|purchase|payment|booking|reservation)"
+    r" | order\s+now | book\s+now | reserve | rent\s+now | proceed\s+to\s+pay(?:ment)? | make\s+payment"
+    r" | start\s+(?:my\s+|your\s+)?(?:subscription|membership|paid\s+plan) | upgrade\s+now | top\s*up )\b"
+)
+
+
+def spends_money(label: str) -> str | None:
+    """The reason to ask before clicking a control with this label, or None when it does not look like spending.
+
+    It errs towards asking: a "Buy it again" link that only opens a page asks once, which is cheaper than a
+    click that charges the user's card without them knowing.
+    """
+    text = " ".join(str(label or "").split())[:200]
+    if not text or not _SPENDS_RE.search(text):
+        return None
+    return (f"“{text[:60]}” looks like it buys, pays for or books something. Reo always checks with you "
+            "before spending your money.")

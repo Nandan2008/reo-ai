@@ -15,7 +15,7 @@ from typing import Any
 from pydantic import Field
 
 from ..config import DATA_DIR
-from ..policy import Tier, normalise_web_url
+from ..policy import Tier, normalise_web_url, spends_money
 from .registry import Args, ToolError, tool
 from .system import NoArgs
 
@@ -200,7 +200,11 @@ async def browser_snapshot(_: NoArgs) -> dict:
     async with _lock:
         page = await _ensure()
         await _settle(page)
-        return await _guard(page.evaluate(_SNAPSHOT_JS), "Reading the page")
+        data = await _guard(page.evaluate(_SNAPSHOT_JS), "Reading the page")
+        _labels.clear()
+        for item in (data or {}).get("elements") or []:
+            _labels[str(item.get("ref"))] = str(item.get("label") or "")
+        return data
 
 
 class ReadArgs(Args):
@@ -221,12 +225,22 @@ class RefArgs(Args):
     ref: str = Field(..., pattern=r"^b\d{1,4}$", description="Ref from the latest browser_snapshot")
 
 
+# The label of each ref in the latest snapshot, so a click can be checked before it runs.
+_labels: dict[str, str] = {}
+
+
+def _classify_click(a: "RefArgs") -> tuple[Tier, str]:
+    reason = spends_money(_labels.get(a.ref, ""))
+    return (Tier.T3, reason) if reason else (Tier.T2, "")
+
+
 def _locator(page: Any, ref: str) -> Any:
     return page.locator(f'[data-jref="{ref}"]').first
 
 
 @tool("browser_click", "Click a link, button or other element from the latest browser_snapshot.", RefArgs, Tier.T2,
-      summary=lambda a: f"Click page element {a.ref}")
+      summary=lambda a: f"Click page element {a.ref}" + (f" (“{_labels[a.ref][:60]}”)" if _labels.get(a.ref) else ""),
+      classify=_classify_click)
 async def browser_click(a: RefArgs) -> dict:
     async with _lock:
         page = await _ensure()
@@ -234,6 +248,10 @@ async def browser_click(a: RefArgs) -> dict:
         if await target.count() == 0:
             raise ToolError(f"No element {a.ref} on this page. Take a new browser_snapshot.")
         label = (await target.inner_text(timeout=2000) if await target.is_visible() else "")[:80]
+        if spends_money(label) and not spends_money(_labels.get(a.ref, "")):
+            # The page changed since the snapshot and this is now a buy or pay button the user never approved.
+            raise ToolError(f"“{' '.join(label.split())[:60]}” is a buy or pay button. Take a new browser_snapshot "
+                            "and click it again, so the user is asked first.")
         await _guard(target.click(timeout=8000), "The click")
         await _settle(_page or page)
         current = _page or page

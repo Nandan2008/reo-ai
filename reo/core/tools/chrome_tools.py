@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 from pydantic import Field
 
-from ..policy import Tier
+from ..policy import Tier, spends_money
 from .registry import Args, ToolError, tool
 
 _CDP_PORT = 9222
@@ -119,10 +120,26 @@ class ChromeClickArgs(Args):
     selector: str = Field(..., min_length=1, max_length=500)
 
 
+def _classify_chrome_click(a: ChromeClickArgs) -> tuple[Tier, str]:
+    reason = spends_money(" ".join(re.split(r"[^A-Za-z0-9]+", a.selector)))
+    return (Tier.T3, reason) if reason else (Tier.T1, "")
+
+
 @tool("chrome_click", "Click an element in Chrome by CSS selector.",
-      ChromeClickArgs, Tier.T1, summary=lambda a: f"Click: {a.selector[:40]}")
+      ChromeClickArgs, Tier.T1, summary=lambda a: f"Click: {a.selector[:40]}", classify=_classify_chrome_click)
 async def chrome_click(a: ChromeClickArgs) -> dict:
     safe_sel = a.selector.replace("\\", "\\\\").replace("'", "\\'")
+    if not _classify_chrome_click(a)[1]:
+        # The selector did not say what the element is, so read its label before clicking.
+        found = await _cdp("Runtime.evaluate", {
+            "expression": f"(e => e ? (e.getAttribute('aria-label') || e.innerText || e.value || e.title || '')"
+                          f".slice(0, 200) : null)(document.querySelector('{safe_sel}'))",
+            "returnByValue": True,
+        })
+        label = found.get("result", {}).get("value")
+        if isinstance(label, str) and spends_money(label):
+            raise ToolError(f"“{' '.join(label.split())[:60]}” is a buy or pay button. Tell the user what it would "
+                            "buy and let them click it themselves.")
     result = await _cdp("Runtime.evaluate", {
         "expression": f"document.querySelector('{safe_sel}')?.click(); 'clicked'",
         "returnByValue": True,

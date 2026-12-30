@@ -20,7 +20,7 @@ from typing import Any
 from pydantic import Field
 
 from .. import host
-from ..policy import Tier
+from ..policy import Tier, spends_money
 from .registry import Args, ToolError, tool
 from .system import NoArgs
 
@@ -55,6 +55,7 @@ _INTERACTIVE = {
 }
 _MAX_ELEMENTS = 140
 _refs: dict[str, Any] = {}
+_names: dict[str, str] = {}  # each ref's name in the latest snapshot, so a click can be checked before it runs
 
 
 def _is_password(ctl: Any) -> bool:
@@ -67,10 +68,12 @@ def _is_password(ctl: Any) -> bool:
 def _snapshot_macos() -> dict[str, Any]:
     data = host.mac.ui_snapshot(_MAX_ELEMENTS)
     _refs.clear()
+    _names.clear()
     elements = []
     for n, item in enumerate(data.get("elements") or [], start=1):
         ref = f"e{n}"
         _refs[ref] = {"x": item.pop("x"), "y": item.pop("y"), "name": item.get("name") or item.get("type", "")}
+        _names[ref] = str(item.get("name") or "")
         elements.append({"ref": ref, **item})
     return {"window": str(data.get("window") or "")[:160], "class": str(data.get("app") or ""),
             "elements": elements, "visible_text": data.get("texts") or [],
@@ -87,6 +90,7 @@ def _snapshot() -> dict[str, Any]:
         raise ToolError("No window is in the foreground.")
     top = window.GetTopLevelControl() or window
     _refs.clear()
+    _names.clear()
     elements: list[dict[str, Any]] = []
     texts: list[str] = []
     deadline = time.monotonic() + 5.0
@@ -124,6 +128,7 @@ def _snapshot() -> dict[str, Any]:
             if not name and "value" not in item and short not in ("edit", "document", "combo"):
                 continue  # unnamed, valueless controls are noise
             _refs[item["ref"]] = ctl
+            _names[item["ref"]] = name
             elements.append(item)
         except Exception:  # noqa: BLE001 - controls disappear mid-walk; skip them
             continue
@@ -187,8 +192,14 @@ def _click(a: ClickArgs) -> dict:
     return {"clicked": name, "method": "mouse"}
 
 
+def _classify_click(a: ClickArgs) -> tuple[Tier, str]:
+    reason = None if a.right else spends_money(_names.get(a.ref, ""))
+    return (Tier.T3, reason) if reason else (Tier.T2, "")
+
+
 @tool("ui_click", "Click a control from the latest ui_snapshot.", ClickArgs, Tier.T2,
-      summary=lambda a: f"{'Right-click' if a.right else 'Double-click' if a.double else 'Click'} control {a.ref}")
+      summary=lambda a: f"{'Right-click' if a.right else 'Double-click' if a.double else 'Click'} control {a.ref}"
+      + (f" (“{_names[a.ref][:60]}”)" if _names.get(a.ref) else ""), classify=_classify_click)
 async def ui_click(a: ClickArgs) -> dict:
     return await _run(_click, a)
 
