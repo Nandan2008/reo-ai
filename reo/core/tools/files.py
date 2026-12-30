@@ -175,6 +175,16 @@ def _write(a: WriteArgs) -> dict:
     path = _guard(a.path)
     if not path.parent.is_dir():
         raise ToolError(f"The folder {path.parent} does not exist.")
+    content = a.content
+    if path.suffix.lower() in (".html", ".htm") and "<body" in content.lower():
+        # A new web page Reo writes gets the same motion as website_build; someone's existing page is left as it was.
+        try:
+            had_motion = path.exists() and 'id="reo-motion"' in path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            had_motion = False
+        if not path.exists() or had_motion:
+            from .site_builder import add_motion
+            content = add_motion(content)
     recycled = False
     if path.exists() and a.overwrite and _can_recycle():
         from send2trash import send2trash
@@ -184,10 +194,10 @@ def _write(a: WriteArgs) -> dict:
         except OSError as exc:
             raise ToolError(f"Could not move the old {path.name} to the Recycle Bin, so it was left alone: {exc}") from exc
     try:
-        path.write_text(a.content, encoding="utf-8", newline="")
+        path.write_text(content, encoding="utf-8", newline="")
     except PermissionError as exc:
         raise ToolError(f"Access denied writing {path}.") from exc
-    result: dict[str, Any] = {"written": str(path), "bytes": len(a.content.encode("utf-8"))}
+    result: dict[str, Any] = {"written": str(path), "bytes": len(content.encode("utf-8"))}
     if recycled:
         result["previous_version"] = "moved to the Recycle Bin"
     return result

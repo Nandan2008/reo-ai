@@ -1,7 +1,7 @@
 """Importing this package registers every tool."""
 
 from . import (  # noqa: F401
-    browser, comms, computer, desktop, drawing, extra, files, media, shell, system,
+    browser, comms, computer, desktop, drawing, extra, files, media, shell, site_builder, system,
     memory_tools, scheduler_tools, vision_tools, file_tools, clipboard_tools,
     skill_tools, agent_tools, homeassistant_tools, telegram_tools, dev_tools, security_tools,
     digest_tools, preset_tools,

@@ -124,6 +124,20 @@ _p(r"^(?:start\s+)?stopwatch$", "stopwatch", {"action": "start"}, "Stopwatch sta
 _p(r"^stop\s+stopwatch$", "stopwatch", {"action": "stop"}, "Stopwatch stopped.")
 _p(r"^lap$", "stopwatch", {"action": "lap"}, "Lap recorded.")
 
+# Websites: Reo designs the whole page, adds motion and checks it (see tools/site_builder.py).
+_SITE_WORD = (r"(?:website|web\s*site|site|web\s*page|webpage|landing\s+page|homepage|home\s+page|portfolio|web\s+app|page"
+              r"|game|app|application|dashboard|calculator|tracker|quiz|planner|timer|stopwatch\s+app|clock|tool|"
+              r"generator|converter|editor|player|gallery|blog|store|shop|invitation|resume|cv|something\s+online|"
+              r"online\s+presence|online\s+store)")
+_p(r"^(?:please\s+|can\s+you\s+|could\s+you\s+)?"
+   r"(?:(?:i\s+(?:need|want)|i'?d\s+like)\s+(?:you\s+to\s+(?:make|create|build|design|code)\s+(?:me\s+)?)?"
+   r"|(?:make|create|build|design|generate|code|develop|put\s+together|throw\s+together|whip\s+up|"
+   r"spin\s+up)\s+(?:me\s+|us\s+)?)"
+   r"(?:a|an|my|our)?\s*(?:[\w'&-]+\s+){0,6}?" + _SITE_WORD + r"(?![.\w])"
+   r"(?!.*\b(?:in|on|using)\s+(?:ms\s+)?(?:word|docs|google\s+docs|notion|excel|onenote|powerpoint)\b)"
+   r"(?!.*\bfor\s+\d+\s*(?:s|sec|second|m|min|minute|h|hr|hour)s?\b)(.*)$",
+   "website_build", None, "Building it.")
+
 # Painting: Reo paints the picture in a new Paint window. A subject it has no picture for goes to the brain.
 _p(r"^(?:(?:open|use|start)\s+(?:ms\s*)?paint\s+and\s+)?(?:paint|draw|sketch)(?:\s+me)?(?:\s+(.+?))?"
    r"(?:\s+(?:in|on|using|with)\s+(?:ms\s*)?paint)?$", "paint_picture", None, "Painting {0}.")
@@ -175,6 +189,9 @@ def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[st
 
     if tool == "browser_open" and groups and groups[0]:
         return {"url": _SITES[groups[0].strip().lower()]}
+
+    if tool == "website_build":
+        return {}  # the orchestrator designs the page from the whole request
 
     if tool == "paint_picture":
         return {"subject": (groups[0] or "something").strip() if groups else "something"}

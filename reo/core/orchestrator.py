@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
@@ -54,7 +55,13 @@ no markdown tables, no emoji.
 `apps_list`, `browser_snapshot`) before assuming paths or names.
 - When creating websites or multi-file projects: create the folder first (`files_mkdir`), write complete \
 responsive HTML/CSS/JS with real interactive logic (no placeholder TODOs or stubs), and open it to verify.
-- A website must look like a real, finished product, not a demo: separate index.html, styles.css and script.js; \
+- To make a website, web page, web app, browser game, tool, dashboard, invitation or anything else that is \
+looked at in a browser, ALWAYS write the whole page as one index.html (CSS and JS inside) and save it with \
+`website_build`, never with files_write or project_create: Reo adds scroll animations and motion, checks it and \
+opens it. Make it stunning: bold display typography, a rich palette, a full-height hero, at least five sections, \
+real content and photos. When asked to change or improve such a site, write the whole page again and save it \
+with website_build using the same folder.
+- A website must look like a real, finished product, not a demo: \
 a hero section, several content sections and a footer; real, specific content for the topic (for a shop or \
 buying guide: real product names, specs, prices and comparisons, at least 8 items); photos from \
 https://images.unsplash.com/ with descriptive alt text; a deliberate colour palette and typography; hover states \
@@ -127,6 +134,23 @@ def _hide_typed(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
 MAX_SAME_CALL = 2
 
 
+_CLAIM_RE = re.compile(
+    r"\b(?:i(?:'ve| have)|i)\s+(?:just\s+)?(?:created|built|made|opened|saved|written|wrote|set up|launched|sent|"
+    r"started|designed|painted|added|deleted|moved|installed)\b"
+    r"|\b(?:is|are|has been|have been)\s+(?:now\s+|already\s+|all\s+)?(?:ready|open|opened|created|built|saved|"
+    r"launched|done|set)\b",
+    re.I)
+_NOT_DONE = ("(Reo: you used no tool for this request, so nothing has been done: nothing was created, opened or "
+             "changed. Something done in an earlier turn does not count; when the user asks again, do it again. Do it "
+             "now with the tools. If it needs no action, say plainly that you did not do anything.)")
+_UNDONE_NOTE = "\n\n(Correction from Reo: no action was actually taken for this request. Please ask again.)"
+
+
+def claims_done(text: str) -> bool:
+    """The reply says an action was carried out."""
+    return bool(_CLAIM_RE.search(text or ""))
+
+
 @dataclass
 class Run:
     id: str
@@ -135,6 +159,7 @@ class Run:
     autonomy: str = "guarded"
     denied: bool = False  # the user said no: stop acting and let the model explain
     foreground: bool = True
+    request: str = ""  # what the user asked, in their words
 
 
 @dataclass
@@ -195,7 +220,7 @@ class Orchestrator:
             await self._broadcast(msg("error", message="Still working on the previous request. Cancel it first.",
                                       code="busy"))
             return
-        run = Run(uuid.uuid4().hex[:12], await self.conversation_id())
+        run = Run(uuid.uuid4().hex[:12], await self.conversation_id(), request=text)
         self._task = asyncio.create_task(self._run_guarded(run, text))
 
     async def cancel(self, reason: str = "Cancelled.") -> bool:
@@ -319,6 +344,7 @@ class Orchestrator:
             await self.conversation_id(),
             autonomy=settings.get("autonomy", "guarded"),
             foreground=False,
+            request=text,
         )
         cur_task = asyncio.current_task()
         if cur_task is not None:
@@ -404,6 +430,121 @@ class Orchestrator:
                     pending.future.set_result(("deny", False))
         return final_text
 
+    async def _ask_text(self, system: str, prompt: str, timeout: float) -> str:
+        """One plain answer from the brain, with no tools."""
+        text = ""
+
+        async def ask() -> None:
+            nonlocal text
+            async for event in self.router.stream(system, [{"role": "user", "content": prompt}], [], "smart"):
+                if isinstance(event, Completion):
+                    text = event.text
+
+        await asyncio.wait_for(ask(), timeout=timeout)
+        return text
+
+    async def _design_page(self, request: str) -> str | None:
+        """A whole page for the request, written to the design brief. A page that falls short of it is sent back once
+        with what is missing, and the better of the two is kept. None when no page came back."""
+        from .tools.site_builder import DESIGN_BRIEF, extract_html, is_app, shortfalls
+
+        app = is_app(request)
+        best: str | None = None
+        prompt = request
+        for _ in range(3):
+            try:
+                html = extract_html(await self._ask_text(DESIGN_BRIEF, prompt, 300))
+            except (TimeoutError, ProviderError):
+                html = None
+            if not html:
+                prompt = request + "\n\nReply with the complete HTML document only, starting with <!DOCTYPE html>."
+                continue
+            if best is None or len(shortfalls(html, app)) < len(shortfalls(best, app)):
+                best = html
+            problems = shortfalls(best, app)
+            if not problems:
+                break
+            prompt = (f"{request}\n\nYour last page fell short of the brief: {'; '.join(problems)}. Write the whole "
+                      f"page again, far more polished and complete. Reply with the complete HTML only.")
+        return best
+
+    async def _designed(self, run: Run, call: ToolCall) -> ToolCall:
+        """The brain chose to build a site: the page is designed again to the full brief, so every route looks the
+        same. The brain's own page is kept if designing fails."""
+        args = dict(call.args or {})
+        asked = run.request
+        what = str(args.get("description") or "")
+        request = f"{asked}\n\nDetails: {what}" if asked and asked not in what else (what or asked)
+        if not request.strip():
+            return call
+        await self._broadcast(msg("notice", level="info", message="Designing your website. This takes about a minute."))
+        try:
+            html = await self._design_page(request)
+        except Exception:  # noqa: BLE001 - keep the brain's page
+            log.warning("redesigning a website failed; keeping the brain's page")
+            return call
+        if not html:
+            return call
+        return ToolCall(id=call.id, name=call.name, args={**args, "html": html})
+
+    async def _build_site(self, run: Run, request: str) -> bool:
+        """Design a whole website for the request, add motion, check it, fix script errors, then open it.
+
+        False when the brain gave no usable page, so the request goes the usual way instead.
+        """
+        from .tools.site_builder import DESIGN_BRIEF, extract_html
+
+        await self._broadcast(msg("notice", level="info", message="Designing your website. This takes about a minute."))
+        if run.foreground:
+            await self._set_state("acting", "Designing your website")
+        try:
+            html = await self._design_page(request)
+        except Exception:  # noqa: BLE001 - a failed design falls back to the usual way
+            log.exception("designing a website failed")
+            return False
+        if not html:
+            return False
+
+        async def save(page: str, folder: str | None, open_it: bool) -> dict[str, Any]:
+            args: dict[str, Any] = {"description": request[:2000], "html": page, "open": open_it}
+            if folder:
+                args["folder"] = folder
+            result = await self._execute(run, ToolCall(id=f"fp_{uuid.uuid4().hex[:8]}", name="website_build",
+                                                       args=args))
+            try:
+                body = json.loads(result["content"])
+            except ValueError:
+                body = {}
+            return {"error": body.get("error")} if result.get("is_error") else (body.get("result") or body)
+
+        built = await save(html, None, False)
+        if built.get("error"):
+            reply = ("Okay, I left it as it is." if run.denied
+                     else f"I designed the site but could not save it: {built['error']}")
+        else:
+            folder = Path(str(built.get("folder", ""))).name or None
+            if built.get("js_errors"):
+                try:
+                    fixed = extract_html(await self._ask_text(
+                        DESIGN_BRIEF, f"{request}\n\nThis page has script errors: {built['js_errors']}. Fix them and "
+                        f"reply with the complete corrected HTML only.\n\n{html}", 300))
+                except Exception:  # noqa: BLE001 - keep the first version
+                    fixed = None
+                if fixed:
+                    built = {**built, **(await save(fixed, folder, False))}
+            opened = await self._execute(run, ToolCall(id=f"fp_{uuid.uuid4().hex[:8]}", name="files_open",
+                                                       args={"path": str(built.get("path", ""))}))
+            where = built.get("path", "")
+            reply = (f"Your website is ready and open in your browser. It's saved at {where}."
+                     if not opened.get("is_error") else f"Your website is ready. It's saved at {where}.")
+        await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path", provider_label="Fast Path",
+                                  model="local"))
+        await self._db(self.store.add_message, run.conversation_id, {"role": "assistant", "content": reply})
+        await self._broadcast(msg("assistant.delta", run_id=run.id, text=reply))
+        await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=False, has_tools=False,
+                                  input_tokens=0, output_tokens=0))
+        return True
+
     async def _design_picture(self, subject: str) -> list[Any] | None:
         """Ask the brain for a picture of the subject made of shapes. None when it cannot give a usable one."""
         from .tools.drawing import DESIGN_PROMPT, parse_design
@@ -452,6 +593,10 @@ class Orchestrator:
         # through the guarded _execute path so validation, policy, approval, taint, and audit apply.
         from . import fast_path
         fp = fast_path.match(text)
+        if fp and fp.tool == "website_build" and fp.tool in tools.REGISTRY:
+            if await self._build_site(run, text):
+                return
+            fp = None  # no page came back: the brain handles it the usual way
         if fp and fp.tool in tools.REGISTRY:
             fp_call = ToolCall(id=f"fp_{uuid.uuid4().hex[:8]}", name=fp.tool, args=fp.args)
             tool_msg = await self._execute(run, fp_call)
@@ -537,6 +682,7 @@ class Orchestrator:
 
         simple = is_simple_request(text)
         repeats: dict[str, int] = {}  # the same tool with the same arguments, how many times this run
+        nudged = used_tools = False
         for step in range(max_steps):
             await self._set_state("thinking")
             # Short commands start on the fast model; anything that runs past two steps moves to the smart one.
@@ -564,7 +710,19 @@ class Orchestrator:
                 await self._broadcast(msg("notice", level="warn", message="The reply was cut off at the length limit."))
                 return
             if not completion.tool_calls:
+                if not used_tools and claims_done(completion.text) and not run.denied:
+                    if not nudged:
+                        # It said it did something without using a single tool: send it back once to really do it.
+                        nudged = True
+                        messages.append({"role": "user", "content": _NOT_DONE})
+                        await self._broadcast(msg("assistant.delta", run_id=run.id, text="\n\n"))
+                        continue
+                    # Still claiming without doing: say so, rather than leave a false "done".
+                    await self._broadcast(msg("assistant.delta", run_id=run.id, text=_UNDONE_NOTE))
+                    await self._db(self.store.add_message, run.conversation_id,
+                                   {"role": "assistant", "content": _UNDONE_NOTE.strip()})
                 return
+            used_tools = True
 
             stuck = None
             for call in completion.tool_calls:
@@ -625,6 +783,8 @@ class Orchestrator:
         if call.parse_error:
             return self._tool_message(call, {"error": f"Invalid call: {call.parse_error}. Send a JSON object."},
                                       is_error=True)
+        if call.name == "website_build" and not call.id.startswith("fp_"):
+            call = await self._designed(run, call)
         try:
             args = tool.validate(call.args)
         except tools.ToolError as exc:

@@ -20,7 +20,7 @@ LOCAL_TOOLS: tuple[str, ...] = (
     "browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_read",
     "youtube_play", "music_play", "media_control",
     # files and building things
-    "files_write", "files_read", "files_list", "files_open", "files_mkdir", "file_find", "project_create",
+    "files_write", "files_read", "files_list", "files_open", "files_mkdir", "file_find", "project_create", "website_build",
     "shell_run",
     # the computer
     "volume_set", "brightness_set", "wifi_toggle", "bluetooth_toggle", "power_lock", "system_status",
@@ -43,6 +43,11 @@ def _first_sentence(text: str, limit: int = 140) -> str:
 
 def _compact(node: Any) -> Any:
     if isinstance(node, dict):
+        options = node.get("anyOf")
+        if isinstance(options, list) and len(options) == 2 and {"type": "null"} in options:
+            # "X or nothing" is just X to a local model: the field is optional either way. Saves room in its window.
+            node = {**{k: v for k, v in node.items() if k not in ("anyOf", "default")},
+                    **next(o for o in options if o != {"type": "null"})}
         out = {}
         for key, value in node.items():
             if key in _DROP:
