@@ -784,9 +784,31 @@ def is_simple_request(text: str) -> bool:
     return len(text.split()) <= 8 and "\n" not in text and not _COMPLEX.search(text)
 
 
+_GIBBERISH_RE = re.compile(r"(.)\1{79,}")  # one character 80 times in a row: a model stuck in a loop
+
+
+def _clean_saved(m: dict[str, Any]) -> dict[str, Any]:
+    """A saved message as the brain should see it again.
+
+    Older tool results can hold megabytes of image data, and a stuck model once answered with a long run of one
+    letter; read back, both make the brain repeat the gibberish.
+    """
+    content = m.get("content")
+    if not isinstance(content, str):
+        return m
+    if m.get("role") == "tool" and len(content) > 4000:
+        try:
+            content = json.dumps(_without_blobs(json.loads(content)), default=str, ensure_ascii=False)
+        except ValueError:
+            pass
+    if m.get("role") == "assistant" and _GIBBERISH_RE.search(content):
+        content = _GIBBERISH_RE.sub("", content).strip() or "(no answer)"
+    return {**m, "content": content} if content is not m.get("content") else m
+
+
 def _trim_to_valid(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drop storage metadata and make the window start at a user turn with no orphaned tool results."""
-    msgs = [{k: v for k, v in m.items() if k != "_meta"} for m in history]
+    msgs = [_clean_saved({k: v for k, v in m.items() if k != "_meta"}) for m in history]
     while msgs and msgs[0]["role"] != "user":
         msgs.pop(0)
     # An interrupted run can leave an assistant tool call without its result; providers reject that.

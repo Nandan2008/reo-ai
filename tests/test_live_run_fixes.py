@@ -95,5 +95,16 @@ class BigTestFixes(unittest.TestCase):
         self.assertTrue(out["text"].startswith("hello world"))
         self.assertEqual(out["size_bytes"], 3)
 
+    def test_saved_history_is_cleaned(self):
+        import json
+
+        from reo.core.orchestrator import _clean_saved
+
+        self.assertEqual(_clean_saved({"role": "assistant", "content": "V" * 300})["content"], "(no answer)")
+        tool = _clean_saved({"role": "tool", "tool_call_id": "1",
+                             "content": json.dumps({"image_base64": "A" * 9000, "format": "png"})})
+        self.assertIn("not shown", json.loads(tool["content"])["image_base64"])
+        self.assertEqual(_clean_saved({"role": "assistant", "content": "Wow!!!! ok"})["content"], "Wow!!!! ok")
+
 if __name__ == "__main__":
     unittest.main()
