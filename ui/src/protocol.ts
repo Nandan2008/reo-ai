@@ -86,6 +86,9 @@ export interface ModelBench {
   error: string;
 }
 
+export interface ChatSummary { id: string; title: string; updated_at: string }
+export interface ChatList { items: ChatSummary[]; current: string }
+
 export interface HistoryItem {
   role: 'user' | 'assistant';
   text: string;
@@ -167,6 +170,7 @@ export type ServerMessage =
       settings: Settings;
       providers: ProviderStatus[];
       history: HistoryItem[];
+      chats?: ChatList;
       approvals: ApprovalRequest[];
       hotkeys: { summon: string; kill: string };
       busy: boolean;
@@ -178,6 +182,7 @@ export type ServerMessage =
   | ({ type: 'telemetry' } & Telemetry)
   | { type: 'providers'; providers: ProviderStatus[] }
   | { type: 'history'; messages: HistoryItem[] }
+  | ({ type: 'chats' } & ChatList)
   | { type: 'user.echo'; text: string; run_id: string }
   | { type: 'assistant.start'; run_id: string; provider: string; provider_label: string; model: string }
   | { type: 'assistant.delta'; run_id: string; text: string }
@@ -224,6 +229,7 @@ export type ClientMessage =
   | { type: 'run.cancel' }
   | { type: 'approval.respond'; approval_id: string; decision: 'allow' | 'deny'; remember: boolean }
   | { type: 'conversation.new' }
+  | { type: 'conversation.open'; id: string }
   | { type: 'voice.listen' }
   | { type: 'voice.stop' }
   | { type: 'site.open'; path: string; reveal: boolean }

@@ -219,6 +219,20 @@ class Store:
             )
         return cid
 
+    def list_conversations(self, limit: int = 12) -> list[dict[str, Any]]:
+        """Recent conversations that have at least one message, newest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT c.id, c.title, c.updated_at FROM conversations c "
+                "WHERE EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id) "
+                "ORDER BY c.updated_at DESC LIMIT ?", (max(1, min(limit, 50)),),
+            ).fetchall()
+        return [{"id": r["id"], "title": r["title"], "updated_at": r["updated_at"]} for r in rows]
+
+    def conversation_exists(self, conversation_id: str) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone() is not None
+
     def add_message(
         self, conversation_id: str, message: dict[str, Any], provider: str | None = None, model: str | None = None
     ) -> None:

@@ -43,6 +43,12 @@ class ConversationNew(_Client):
     type: Literal["conversation.new"]
 
 
+class ConversationOpen(_Client):
+    """Reopen a saved chat from the top bar."""
+    type: Literal["conversation.open"]
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
 class VoiceListen(_Client):
     """The HUD's microphone button: open a listening window, exactly as the summon hotkey does."""
     type: Literal["voice.listen"]
@@ -128,20 +134,20 @@ class RunCenter(_Client):
 
 
 ClientMessage = Annotated[
-    Hello | UserMessage | RunCancel | ApprovalRespond | ConversationNew | VoiceListen | VoiceStop | SiteOpen | SettingsSet | SecretSet
+    Hello | UserMessage | RunCancel | ApprovalRespond | ConversationNew | ConversationOpen | VoiceListen | VoiceStop | SiteOpen | SettingsSet | SecretSet
     | ProvidersRefresh | AuditQuery | WindowControl | WakeCalibrate | VoiceTrain | VoicePreview | SelfHeal | ClientError | RunCenter,
     Field(discriminator="type"),
 ]
 client_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
 
 CLIENT_TYPES = frozenset({
-    "hello", "user.message", "run.cancel", "approval.respond", "conversation.new", "voice.listen", "voice.stop", "site.open", "settings.set", "secret.set",
+    "hello", "user.message", "run.cancel", "approval.respond", "conversation.new", "conversation.open", "voice.listen", "voice.stop", "site.open", "settings.set", "secret.set",
     "providers.refresh", "audit.query", "window.control", "wake.calibrate", "voice.train", "voice.preview",
     "selfheal.action", "client.error", "runs.action",
 })
 
 SERVER_TYPES = frozenset({
-    "ready", "state", "telemetry", "providers", "history", "user.echo", "assistant.start", "assistant.delta",
+    "ready", "state", "telemetry", "providers", "history", "chats", "user.echo", "assistant.start", "assistant.delta",
     "assistant.done", "tool.start", "tool.end", "approval.request", "approval.resolved", "settings",
     "audit.page", "ui.focus", "notice", "error", "integrations", "wake.calibration", "voice.training", "voice.session", "voice.level",
     "selfheal",

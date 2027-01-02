@@ -249,11 +249,32 @@ class Orchestrator:
             return True
         return False
 
+    async def chats_payload(self) -> dict[str, Any]:
+        """The saved chats for the top bar, and which one is open."""
+        return {"items": await self._db(self.store.list_conversations, 12), "current": await self.conversation_id()}
+
+    async def broadcast_chats(self) -> None:
+        await self._broadcast(msg("chats", **await self.chats_payload()))
+
     async def new_conversation(self) -> None:
         await self.cancel("Run cancelled for new conversation.")
         self._conversation_id = await self._db(self.store.new_conversation)
         self._session_grants.clear()
         await self._broadcast(msg("history", messages=[]))
+        await self.broadcast_chats()
+
+    async def open_conversation(self, conversation_id: str) -> bool:
+        """Switch to a saved chat. Permissions granted for the session are not carried into it."""
+        if conversation_id == await self.conversation_id():
+            return True
+        if not await self._db(self.store.conversation_exists, conversation_id):
+            return False
+        await self.cancel("Run cancelled to open another chat.")
+        self._conversation_id = conversation_id
+        self._session_grants.clear()
+        await self._broadcast(msg("history", messages=await self.history_payload()))
+        await self.broadcast_chats()
+        return True
 
     def resolve_approval(self, approval_id: str, decision: str, remember: bool) -> bool:
         pending = self._pending.get(approval_id)
@@ -689,6 +710,7 @@ class Orchestrator:
         user_msg = {"role": "user", "content": text}
         await self._db(self.store.add_message, run.conversation_id, user_msg)
         await self._broadcast(msg("user.echo", text=text, run_id=run.id))
+        await self.broadcast_chats()  # a new chat gets its title, and the open one moves to the front
 
         # Fast-path: skip the LLM for simple unambiguous commands (FR-A7), but ALWAYS execute
         # through the guarded _execute path so validation, policy, approval, taint, and audit apply.

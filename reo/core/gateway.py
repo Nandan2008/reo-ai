@@ -811,6 +811,7 @@ class Hub:
             settings=await asyncio.to_thread(self.store.get_settings),
             providers=[s.to_json() for s in self.router.statuses()],
             history=await self.orchestrator.history_payload(),
+            chats=await self.orchestrator.chats_payload(),
             approvals=self.orchestrator.pending_approvals(),
             hotkeys=HOTKEYS, busy=self.orchestrator.busy,
             has_window=self.window_control is not None, can_background=self.can_background,
@@ -855,6 +856,9 @@ class Hub:
                 await self._run_center(ws, m)
             case protocol.ConversationNew():
                 await orch.new_conversation()
+            case protocol.ConversationOpen(id=cid):
+                if not await orch.open_conversation(cid):
+                    await ws.send_text(json.dumps(msg("notice", level="warn", message="That chat isn't saved any more.")))
             case protocol.VoiceListen():
                 if not await asyncio.to_thread(self.wake.trigger_listen, "button"):
                     reason = ("Reo is already listening." if self.wake.state == "listening" and self.wake.capture_enabled
@@ -1036,6 +1040,25 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
         return Response(workbook, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Content-Disposition": f'attachment; filename="reconciliation-{task_id}.xlsx"'})
+
+    @app.get("/api/site-preview/{name}")
+    async def site_preview(name: str, request: Request) -> Response:
+        """The picture of a page Reo built, by its folder name in Reo Sites. Token required, like the workbook."""
+        host = request.headers.get("host", "")
+        auth = request.headers.get("authorization", "")
+        if host not in allowed_hosts(port) or not hmac.compare_digest(auth.encode(), f"Bearer {hub.token}".encode()):
+            return Response(status_code=403)
+        if not re.fullmatch(r"[A-Za-z0-9 _-]{1,120}", name):
+            return Response(status_code=404)
+        from reo.core.tools.site_builder import PREVIEW, check_page, sites_folder
+        picture = sites_folder() / name / PREVIEW
+        page = picture.parent / "index.html"
+        if not picture.is_file() and page.is_file():  # a site built before pictures were kept: take one now
+            await check_page(page)
+        data = await asyncio.to_thread(lambda: picture.read_bytes() if picture.is_file() else None)
+        if data is None:
+            return Response(status_code=404)
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/pair")
     async def pair(request: Request) -> JSONResponse:

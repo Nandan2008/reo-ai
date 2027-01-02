@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type {
-  AgentState, ApprovalRequest, AuditItem, CalibrationItem, Fault, Integrations, ProviderStatus, Recovery, RunPage, ServerMessage, Settings, Telemetry, Tier, ToolStatus, VoiceTraining,
+  AgentState, ApprovalRequest, AuditItem, ChatList, CalibrationItem, Fault, Integrations, ProviderStatus, Recovery, RunPage, ServerMessage, Settings, Telemetry, Tier, ToolStatus, VoiceTraining,
 } from './protocol';
 
 export type View = 'console' | 'memory' | 'audit' | 'repair' | 'settings' | 'runs';
@@ -57,6 +57,7 @@ export interface HudState {
   settings: Settings | null;
   providers: ProviderStatus[];
   transcript: TranscriptItem[];
+  chats: ChatList;
   activity: ToolRow[];
   approvals: ApprovalRequest[];
   runs: RunPage | null;
@@ -118,7 +119,7 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
     case 'ready':
       return {
         version: m.version, hasWindow: m.has_window, canBackground: !!m.can_background, hotkeys: m.hotkeys, agent: m.state, busy: m.busy,
-        settings: m.settings, providers: m.providers, approvals: m.approvals, integrations: m.integrations,
+        settings: m.settings, providers: m.providers, approvals: m.approvals, integrations: m.integrations, chats: m.chats ?? s.chats,
         events: log({ ...s, events: providerEvents(s, m.providers) }, 'ok', `core link established · v${m.version}`),
         transcript: m.history.map((h) =>
           h.role === 'user'
@@ -145,6 +146,8 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
     }
     case 'providers':
       return { providers: m.providers, events: providerEvents(s, m.providers) };
+    case 'chats':
+      return { chats: { items: m.items, current: m.current } };
     case 'history':
       return {
         activity: [], approvals: [],
@@ -152,7 +155,7 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
           h.role === 'user'
             ? { kind: 'user' as const, id: nid(), text: h.text }
             : { kind: 'assistant' as const, id: nid(), text: h.text, streaming: false, provider: h.provider, model: h.model }),
-        events: log(s, 'info', 'new conversation'),
+        events: log(s, 'info', m.messages.length ? 'chat opened' : 'new conversation'),
       };
     case 'user.echo':
       return {
@@ -311,7 +314,7 @@ export const initialState = {
   conn: 'connecting' as Conn, attempt: 0, version: '', hasWindow: false, canBackground: false,
   hotkeys: { summon: 'Ctrl+Alt+J', kill: 'Ctrl+Alt+Backspace' },
   view: 'console' as View, agent: 'idle' as AgentState, agentDetail: '', busy: false, settings: null, providers: [],
-  transcript: [], activity: [], approvals: [], telemetry: null, runs: null,
+  transcript: [], chats: { items: [], current: '' }, activity: [], approvals: [], telemetry: null, runs: null,
   series: { cpu: [], ram: [], gpu: [], down: [], up: [] },
   audit: { items: [], hasMore: false, loading: false, loaded: false }, focusTick: 0, lastSpoken: null, pulse: 0,
   events: [] as StreamEvent[],

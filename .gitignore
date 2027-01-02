@@ -20,3 +20,6 @@ ui/node_modules/
 
 # local dev launcher for the HUD preview
 .claude/
+
+# the setup exe scripts/build-setup.ps1 makes
+build/

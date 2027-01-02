@@ -65,6 +65,17 @@ export async function downloadWorkbook(id: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** The picture of a page Reo built, as an object URL, or null when there is none. */
+export async function sitePreview(name: string): Promise<string | null> {
+  const base = import.meta.env.DEV ? `http://127.0.0.1:${CORE_PORT}` : '';
+  try {
+    const response = await fetch(`${base}/api/site-preview/${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${token ?? ''}` } });
+    return response.ok ? URL.createObjectURL(await response.blob()) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Returns false when the core is not connected, so callers can keep the user's input. */
 export function send(msg: ClientMessage): boolean {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;

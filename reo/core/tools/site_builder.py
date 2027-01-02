@@ -10,6 +10,7 @@ browser, and script errors come back so they can be fixed.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import subprocess
@@ -21,6 +22,8 @@ from pydantic import Field
 
 from ..policy import Tier, known_folder
 from .registry import Args, ToolError, tool
+
+log = logging.getLogger(__name__)
 
 DESIGN_BRIEF = """You are an award-winning web designer and front-end developer. Build ONE complete, stunning,
 modern single-page website as a single index.html (all CSS in one <style>, all JS in one <script>). Reply with the
@@ -281,8 +284,12 @@ def add_motion(html: str) -> str:
     return html[:body_end] + MOTION_JS + html[body_end:] if body_end != -1 else html + MOTION_JS
 
 
+PREVIEW = ".reo-preview.jpg"  # a picture of the page's first screen, for the card in Reo's window
+
+
 async def check_page(path: Path) -> dict[str, Any]:
-    """Open the page in a hidden browser: script errors, broken images, and whether it has real content."""
+    """Open the page in a hidden browser: script errors, broken images, and whether it has real content. Also save
+    a picture of its first screen next to it, for the card in Reo's window."""
     try:
         from playwright.async_api import async_playwright
     except ImportError:
@@ -303,6 +310,10 @@ async def check_page(path: Path) -> dict[str, Any]:
                 words: document.body.innerText.split(/\\s+/).length,
                 broken: [...document.images].filter(i => i.complete && i.naturalWidth === 0).length,
                 images: document.images.length })""")
+            try:
+                await page.screenshot(path=str(path.parent / PREVIEW), type="jpeg", quality=72)
+            except Exception:  # noqa: BLE001 - a missing picture only means the card shows a plain tile
+                log.debug("no preview for %s", path, exc_info=True)
             await browser.close()
     except Exception as exc:  # noqa: BLE001 - a failed check must not lose the site
         return {"checked": False, "check_error": type(exc).__name__}

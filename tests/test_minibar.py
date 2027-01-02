@@ -148,3 +148,40 @@ class SendNowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PreviewRouteTests(unittest.TestCase):
+    def setUp(self) -> None:
+        import secrets
+        from fastapi.testclient import TestClient
+        from reo.core import gateway
+        from reo.core.store import Store
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "Reo Sites"
+        (self.root / "taj-mahal").mkdir(parents=True)
+        (self.root / "taj-mahal" / ".reo-preview.jpg").write_bytes(b"\xff\xd8jpeg")
+        self.hub = gateway.Hub(secrets.token_urlsafe(16), store=Store(Path(self._tmp.name) / "t.db"))
+        self.client = TestClient(gateway.create_app(self.hub, 47821))
+        self.patch = mock.patch("reo.core.tools.site_builder.sites_folder", return_value=self.root)
+        self.patch.start()
+
+    def tearDown(self) -> None:
+        self.patch.stop()
+        self.hub.store.close()
+        self._tmp.cleanup()
+
+    def get(self, name: str, token: str | None = None):
+        headers = {"host": "127.0.0.1:47821"}
+        if token is not None:
+            headers["authorization"] = f"Bearer {token}"
+        return self.client.get(f"/api/site-preview/{name}", headers=headers)
+
+    def test_the_picture_needs_the_token(self):
+        self.assertEqual(self.get("taj-mahal").status_code, 403)
+        ok = self.get("taj-mahal", self.hub.token)
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.content, b"\xff\xd8jpeg")
+
+    def test_only_a_plain_folder_name(self):
+        self.assertEqual(self.get("..%2F..%2Fsecret", self.hub.token).status_code, 404)
+        self.assertEqual(self.get("nothing-here", self.hub.token).status_code, 404)

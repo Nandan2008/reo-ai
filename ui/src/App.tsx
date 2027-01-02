@@ -52,6 +52,27 @@ function TopClock() {
   );
 }
 
+/** Recent chats along the top bar: a new chat, then the saved ones, the open one lit. */
+function ChatStrip({ hasHistory, busy }: { hasHistory: boolean; busy: boolean }) {
+  const chats = useHud((s) => s.chats);
+  return (
+    <nav className="chats" aria-label="Chats" onWheel={(e) => { if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}>
+      <button type="button" className="newchat" disabled={!hasHistory || busy} onClick={() => send({ type: 'conversation.new' })}>
+        <Plus size={14} aria-hidden="true" /> New chat
+      </button>
+      {chats.items.map((c) => {
+        const on = c.id === chats.current && hasHistory;
+        return (
+          <button key={c.id} type="button" className={`chat${on ? ' is-on' : ''}`} aria-current={on ? 'true' : undefined} disabled={busy && !on}
+            title={c.title} onClick={() => { if (!on) send({ type: 'conversation.open', id: c.id }); }}>
+            {c.title}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 function TitleBar() {
   const mode = usePresenceMode();
   const privacy = useHud((s) => s.settings?.privacy_mode);
@@ -73,11 +94,7 @@ function TitleBar() {
       <div className="titlebar__brand pywebview-drag-region">
         <span className={`wordmark wordmark--${mode}`} aria-label={`${spoken}, ${mode}`}><i aria-hidden="true" />{spoken.toLowerCase()}</span>
       </div>
-      {view === 'console' && (
-        <button type="button" className="newchat" disabled={!hasHistory || busy} onClick={() => send({ type: 'conversation.new' })}>
-          <Plus size={14} aria-hidden="true" /> New chat
-        </button>
-      )}
+      {view === 'console' ? <ChatStrip hasHistory={hasHistory} busy={busy} /> : <span className="chats-gap" />}
 
       <nav className="topnav" aria-label="Primary">
         {NAV.map(({ id, label, key, icon: Icon }) => (

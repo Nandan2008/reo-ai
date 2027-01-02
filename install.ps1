@@ -27,6 +27,8 @@ param(
     [switch]$NoKey,
     # Do not offer to start reo when you sign in.
     [switch]$NoStartup,
+    # Do not add reo to the Start menu or to Apps & features.
+    [switch]$NoWindows,
     # Do not download reo's offline brain (do it later with
     # .venv\Scripts\python.exe -m reo.brain_setup).
     [switch]$NoBrain,
@@ -37,7 +39,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-if ($Unattended) { $NoKey = $true; $NoStartup = $true }
+if ($Unattended) { $NoKey = $true; $NoStartup = $true; $NoWindows = $true }
 
 # Ask, unless nobody is there to answer - then take the fallback. One
 # place for that decision, so -Unattended cannot be half-honoured.
@@ -283,20 +285,49 @@ try { & $venvPython $checkFile } finally {
 $ready = ($LASTEXITCODE -eq 0)
 if ($ready) { Good "ready" } else { Warn "something above is not ready yet" }
 
-# --- 6. on sign-in --------------------------------------------------------
+# --- 6. into Windows -------------------------------------------------------
+
+# Reo starts with pythonw.exe, so no console window opens. The Start menu entry and the
+# Apps & features entry are always added; starting at sign-in is asked.
+$Pyw = Join-Path $Home_ '.venv\Scripts\pythonw.exe'
+$Icon = Join-Path $Home_ 'assets\logo.ico'
+
+function New-ReoShortcut([string]$path, [string]$arguments) {
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+    $shortcut.TargetPath = $Pyw
+    $shortcut.Arguments = $arguments
+    $shortcut.WorkingDirectory = $Home_
+    if (Test-Path $Icon) { $shortcut.IconLocation = "$Icon,0" }
+    $shortcut.Description = 'Reo voice assistant'
+    $shortcut.Save()
+}
+
+if (-not $NoWindows) {
+    Step "Adding Reo to Windows"
+    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Reo.lnk'
+    New-ReoShortcut $menu '-m reo.core'
+    Good "Start menu: Reo"
+
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Reo'
+    New-Item -Path $key -Force | Out-Null
+    $version = (& (Join-Path $Home_ '.venv\Scripts\python.exe') -c "from reo import __version__; print(__version__)" 2>$null)
+    $remove = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Home_ 'uninstall.ps1')`""
+    $values = @{
+        DisplayName = 'Reo'; Publisher = 'Reo'; DisplayVersion = "$version"; InstallLocation = $Home_
+        DisplayIcon = $Icon; UninstallString = $remove; NoModify = 1; NoRepair = 1
+    }
+    foreach ($name in $values.Keys) {
+        $type = if ($values[$name] -is [int]) { 'DWord' } else { 'String' }
+        New-ItemProperty -Path $key -Name $name -Value $values[$name] -PropertyType $type -Force | Out-Null
+    }
+    Good "Apps & features: Reo (remove it from there any time)"
+}
 
 if (-not $NoStartup) {
-    Step "Start reo when you sign in?"
+    Step "Start Reo when you sign in?"
     if ((Ask "[y/N]" "n") -match '^[yY]') {
-        $link = Join-Path ([Environment]::GetFolderPath('Startup')) 'reo.lnk'
-        $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $shell.CreateShortcut($link)
-        $shortcut.TargetPath = Join-Path $Home_ 'run.bat'
-        $shortcut.WorkingDirectory = $Home_
-        $shortcut.WindowStyle = 7
-        $shortcut.Description = 'reo voice assistant'
-        $shortcut.Save()
-        Good "it will. Run uninstall-startup.bat to stop that."
+        New-ReoShortcut (Join-Path ([Environment]::GetFolderPath('Startup')) 'reo.lnk') '-m reo.core --background'
+        Good "it will, quietly in the tray. Run uninstall-startup.bat to stop that."
     } else {
         Note "not added. Run install-startup.bat later if you change your mind."
     }
@@ -306,7 +337,7 @@ if (-not $NoStartup) {
 
 Write-Host ""
 Write-Host "  Done." -ForegroundColor Green
-Write-Host "  Start reo:        double-click run.bat" -ForegroundColor White
+Write-Host "  Start reo:        Start menu > Reo (or double-click run.bat)" -ForegroundColor White
 Write-Host "  Talk to it:       press Ctrl+Alt+J, say something, then pause" -ForegroundColor White
 Write-Host "  Change the key:   set-key.ps1" -ForegroundColor DarkGray
 Write-Host "  Everything else:  README.md" -ForegroundColor DarkGray
@@ -318,5 +349,5 @@ if (-not $ready) {
 }
 
 if (-not $Unattended -and (Ask "Start reo now? [Y/n]" "y") -notmatch '^[nN]') {
-    Start-Process (Join-Path $Home_ 'run.bat') -WorkingDirectory $Home_
+    Start-Process $Pyw -ArgumentList '-m', 'reo.core' -WorkingDirectory $Home_
 }

@@ -8,7 +8,7 @@ import { Orb, type OrbTone } from './Orb';
 import { usePresenceMode } from './Presence';
 import type { ApprovalRequest, Tier } from './protocol';
 import { findSite, withoutSitePath } from './text';
-import { send } from './socket';
+import { send, sitePreview } from './socket';
 import { useHud, type ToolRow } from './store';
 
 const TIER_LABEL: Record<Tier, string> = { 0: 'Observe', 1: 'Reversible', 2: 'Consequential', 3: 'Destructive' };
@@ -110,12 +110,26 @@ function Ribbon({ rows }: { rows: ToolRow[] }) {
 }
 
 /** A website Reo finished: open it, see its folder, or ask for a change. */
+function usePreview(name: string | undefined): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!name) return;
+    let alive = true;
+    let made: string | null = null;
+    void sitePreview(name).then((u) => { made = u; if (alive) setUrl(u); else if (u) URL.revokeObjectURL(u); });
+    return () => { alive = false; if (made) URL.revokeObjectURL(made); };
+  }, [name]);
+  return url;
+}
+
 function SiteCard({ text, onChange }: { text: string; onChange: () => void }) {
   const site = findSite(text);
+  const preview = usePreview(site?.name);
   if (!site) return null;
   return (
     <div className="site">
-      <div className="site__art" aria-hidden="true"><span>{site.title}</span></div>
+      {preview ? <img className="site__shot" src={preview} alt={`The first screen of ${site.title}`} />
+        : <div className="site__art" aria-hidden="true"><span>{site.title}</span></div>}
       <div className="site__in">
         <h3>{site.title}</h3>
         <p>Documents › Reo Sites › {site.name}</p>
