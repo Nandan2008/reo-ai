@@ -30,6 +30,8 @@ from reo.core import tools  # noqa: E402
 from reo.core.providers.local_tools import for_local  # noqa: E402
 from scripts.core_examples import CHAT_EVAL_CORE, EVAL_SINGLE, MULTI, SINGLE  # noqa: E402
 from scripts.reo_chat_examples import CHAT  # noqa: E402
+from scripts import site_examples as SE  # noqa: E402
+from scripts.fix_examples import FIX_TASKS  # noqa: E402
 
 OUT = ROOT / "data" / "reo_core_sft.jsonl"
 SCHEMA_OUT = ROOT / "data" / "reo_core_tools_schema.json"
@@ -77,6 +79,50 @@ def call(i: int, name: str, args: dict) -> dict:
     return {"id": f"call_{i}", "type": "function", "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
 
 
+def site_rows(rng: random.Random, offered: list[dict], offered_names: set[str], copies: int = 2) -> list[dict]:
+    """Websites: pick website_build with the request as description, redo a site when asked again, own up after the
+    core's nudge, and write the words / quiz questions as the JSON the site maker asks a local brain for."""
+    from reo.core.tools.site_apps import QUIZ_PROMPT
+    from reo.core.tools.site_templates import CONTENT_PROMPT, PERSONAL_PROMPT
+
+    held = {q.lower() for q in SE.EVAL_TOOL_PHRASES + SE.EVAL_CONTENT + SE.EVAL_PERSONAL + SE.EVAL_QUIZ}
+    assert "website_build" in offered_names
+    out: list[dict] = []
+
+    def tool_row(prev: list[dict], user: str, steps: list, reply: str, nudge: str | None = None) -> dict:
+        assert user.lower() not in held, f"held-out prompt in training: {user}"
+        msgs = [{"role": "system", "content": system_prompt(rng)}, *prev, {"role": "user", "content": user}]
+        if nudge:  # a claim with no tool, the core's correction, then the real call
+            msgs += [{"role": "assistant", "content": nudge}, {"role": "user", "content": SE.NUDGE}]
+        for i, (name, args, result) in enumerate(steps, 1):
+            msgs.append({"role": "assistant", "content": "", "tool_calls": [call(i, name, args)]})
+            msgs.append({"role": "tool", "tool_call_id": f"call_{i}", "name": name,
+                         "content": json.dumps(result, ensure_ascii=False)})
+        msgs.append({"role": "assistant", "content": reply})
+        return {"tools": offered, "messages": msgs}
+
+    for _ in range(copies):
+        for req, slug, reply in SE.TOOL_PHRASES:
+            out.append(tool_row([], req, [("website_build", {"description": req}, SE.built(slug))], reply))
+        for req, name, args, reply in SE.NOT_SITES:
+            out.append(tool_row([], req, [(name, args, {"ok": True})], reply))
+    for _ in range(copies + 1):
+        for task in SE.SITE_MULTI:
+            prev = [{"role": r, "content": t} for r, t in task.get("history", [])]
+            out.append(tool_row(prev, task["user"], task["steps"], task["reply"], task.get("nudge")))
+
+    def text_row(system: str, user: str, answer: dict) -> dict:
+        assert user.lower() not in held, f"held-out prompt in training: {user}"
+        return {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user},
+                             {"role": "assistant", "content": json.dumps(answer, ensure_ascii=False)}]}
+
+    for _ in range(copies):
+        out += [text_row(CONTENT_PROMPT, r, c) for r, c in SE.BUSINESS]
+        out += [text_row(PERSONAL_PROMPT, r, c) for r, c in SE.PERSONAL]
+        out += [text_row(QUIZ_PROMPT, r, q) for r, q in SE.QUIZZES]
+    return out
+
+
 def main(seed: int = 7, single_copies: int = 2, multi_copies: int = 3, chat_copies: int = 1) -> None:
     rng = random.Random(seed)
     schemas = for_local(tools.schemas())
@@ -99,15 +145,30 @@ def main(seed: int = 7, single_copies: int = 2, multi_copies: int = 3, chat_copi
             rows.append({"tools": offered, "messages": msgs})
 
     for _ in range(multi_copies):
-        for task in MULTI:
+        for task in MULTI + FIX_TASKS:
+            history = task.get("history", 0)
+            hand_html = any(n == "files_write" and str(a.get("path", "")).endswith(".html") for n, a, _ in task["steps"])
+            if hand_html and not history:
+                # Pages are made by website_build now: keep hand-written ones only as history, and learn the open.
+                last_write = max(i for i, (n, *_r) in enumerate(task["steps"], 1) if n in ("files_write", "files_mkdir"))
+                history = last_write
             msgs = [{"role": "system", "content": system_prompt(rng)}, {"role": "user", "content": task["user"]}]
             for i, (name, args, result) in enumerate(task["steps"], 1):
                 assert name in offered_names, f"{name} is not in the local tool list"
-                msgs.append({"role": "assistant", "content": "", "tool_calls": [call(i, name, args)]})
+                if hand_html and i <= history and name == "files_write":
+                    # History only: a short stand-in keeps the row small enough for the GPU.
+                    ext = str(args.get("path", "")).rsplit(".", 1)[-1]
+                    args = dict(args, content={"html": "<!DOCTYPE html>...", "css": "body{}"}.get(ext, "//"))
+                turn = {"role": "assistant", "content": "", "tool_calls": [call(i, name, args)]}
+                if i <= history:
+                    turn["train"] = False
+                msgs.append(turn)
                 msgs.append({"role": "tool", "tool_call_id": f"call_{i}", "name": name,
                              "content": json.dumps(result, ensure_ascii=False)})
             msgs.append({"role": "assistant", "content": task["reply"]})
             rows.append({"tools": offered, "messages": msgs})
+
+    rows += site_rows(rng, offered, offered_names)
 
     chat_held = {q.lower() for q in CHAT_EVAL_CORE}
     for _ in range(chat_copies):
@@ -120,7 +181,7 @@ def main(seed: int = 7, single_copies: int = 2, multi_copies: int = 3, chat_copi
 
     rng.shuffle(rows)
     OUT.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
-    kinds = {"single": len(SINGLE) * single_copies, "multi": len(MULTI) * multi_copies}
+    kinds = {"single": len(SINGLE) * single_copies, "multi": len(MULTI + FIX_TASKS) * multi_copies}
     print(f"wrote {len(rows)} rows to {OUT.name} ({kinds}, chat {len(rows) - sum(kinds.values())}); "
           f"{len(offered)} tools offered in each")
 

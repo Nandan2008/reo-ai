@@ -56,11 +56,9 @@ no markdown tables, no emoji.
 - When creating websites or multi-file projects: create the folder first (`files_mkdir`), write complete \
 responsive HTML/CSS/JS with real interactive logic (no placeholder TODOs or stubs), and open it to verify.
 - To make a website, web page, web app, browser game, tool, dashboard, invitation or anything else that is \
-looked at in a browser, ALWAYS write the whole page as one index.html (CSS and JS inside) and save it with \
-`website_build`, never with files_write or project_create: Reo adds scroll animations and motion, checks it and \
-opens it. Make it stunning: bold display typography, a rich palette, a full-height hero, at least five sections, \
-real content and photos. When asked to change or improve such a site, write the whole page again and save it \
-with website_build using the same folder.
+looked at in a browser, ALWAYS call `website_build` with the user's request as the description, never \
+files_write or project_create: Reo designs the page, adds motion, checks it and opens it. When asked to change \
+or improve such a site, call website_build again with the whole request and the changes, and the same folder.
 - A website must look like a real, finished product, not a demo: \
 a hero section, several content sections and a footer; real, specific content for the topic (for a shop or \
 buying guide: real product names, specs, prices and comparisons, at least 8 items); photos from \
@@ -138,7 +136,8 @@ _CLAIM_RE = re.compile(
     r"\b(?:i(?:'ve| have)|i)\s+(?:just\s+)?(?:created|built|made|opened|saved|written|wrote|set up|launched|sent|"
     r"started|designed|painted|added|deleted|moved|installed)\b"
     r"|\b(?:is|are|has been|have been)\s+(?:now\s+|already\s+|all\s+)?(?:ready|open|opened|created|built|saved|"
-    r"launched|done|set)\b",
+    r"launched|done|set)\b"
+    r"|\bi(?:'ll| will)\s+(?:always\s+)?remember\b",
     re.I)
 _NOT_DONE = ("(Reo: you used no tool for this request, so nothing has been done: nothing was created, opened or "
              "changed. Something done in an earlier turn does not count; when the user asks again, do it again. Do it "
@@ -432,16 +431,73 @@ class Orchestrator:
 
     async def _ask_text(self, system: str, prompt: str, timeout: float) -> str:
         """One plain answer from the brain, with no tools."""
-        text = ""
+        return (await self._ask_routed(system, prompt, timeout))[0]
+
+    async def _ask_routed(self, system: str, prompt: str, timeout: float) -> tuple[str, bool]:
+        """One plain answer from the brain, with no tools, and whether a local model gave it."""
+        text, local = "", False
 
         async def ask() -> None:
-            nonlocal text
+            nonlocal text, local
             async for event in self.router.stream(system, [{"role": "user", "content": prompt}], [], "smart"):
-                if isinstance(event, Completion):
+                if isinstance(event, Route):
+                    spec = self.router.spec(event.provider)
+                    local = bool(spec and spec.local)
+                elif isinstance(event, Completion):
                     text = event.text
 
         await asyncio.wait_for(ask(), timeout=timeout)
-        return text
+        return text, local
+
+    def _local_first(self) -> bool:
+        """The brain that will answer first is a local one (no key, offline, or local-only mode)."""
+        try:
+            routes = self.router.candidates("smart")
+        except Exception:  # noqa: BLE001 - unknown: assume hosted, a local answer is still spotted later
+            return False
+        spec = self.router.spec(routes[0].provider) if routes else None
+        return bool(spec and spec.local)
+
+    async def _design_local(self, request: str) -> str | None:
+        """A page from a small local brain: it writes only the words (or only the app), Reo's templates do the rest."""
+        from .tools.site_builder import is_app
+        from .tools.site_templates import (APP_PROMPT, CONTENT_PROMPT, PERSONAL_PROMPT, extract_app, is_personal,
+                                           parse_content, render_site, wrap_app)
+
+        from .tools.site_apps import QUIZ_PROMPT, app_html, builtin_app, quiz_questions, title_for
+
+        built_in = builtin_app(request)
+        if built_in == "quiz":
+            title, questions = "", []
+            for _ in range(2):
+                try:
+                    title, questions = quiz_questions(await self._ask_text(QUIZ_PROMPT, request, 400))
+                except (TimeoutError, ProviderError):
+                    questions = []
+                if len(questions) >= 4:
+                    break
+            return wrap_app(app_html("quiz", questions), request, title or title_for(request, "Quiz"))
+        if built_in:
+            return wrap_app(app_html(built_in), request, title_for(request, built_in.capitalize()))
+        if is_app(request):
+            for _ in range(2):
+                try:
+                    app = extract_app(await self._ask_text(APP_PROMPT, request, 400))
+                except (TimeoutError, ProviderError):
+                    app = None
+                if app:
+                    return wrap_app(app, request, title_for(request, "Your app"))
+            return None
+        content: dict[str, Any] = {}
+        for _ in range(2):
+            try:
+                prompt = PERSONAL_PROMPT if is_personal(request) else CONTENT_PROMPT
+                content = parse_content(await self._ask_text(prompt, request, 400))
+            except (TimeoutError, ProviderError):
+                content = {}
+            if len(content) >= 6:
+                break
+        return render_site(content, request)  # always whole: anything missing is filled in
 
     async def _design_page(self, request: str) -> str | None:
         """A whole page for the request, written to the design brief. A page that falls short of it is sent back once
@@ -449,13 +505,19 @@ class Orchestrator:
         from .tools.site_builder import DESIGN_BRIEF, extract_html, is_app, shortfalls
 
         app = is_app(request)
+        if self._local_first():
+            return await self._design_local(request)
         best: str | None = None
         prompt = request
         for _ in range(3):
             try:
-                html = extract_html(await self._ask_text(DESIGN_BRIEF, prompt, 300))
+                text, local = await self._ask_routed(DESIGN_BRIEF, prompt, 300)
             except (TimeoutError, ProviderError):
-                html = None
+                text, local = "", False
+            if local:
+                # The hosted brains failed and a small local one answered: it cannot design a whole page.
+                return best or await self._design_local(request)
+            html = extract_html(text)
             if not html:
                 prompt = request + "\n\nReply with the complete HTML document only, starting with <!DOCTYPE html>."
                 continue
@@ -592,6 +654,16 @@ class Orchestrator:
         # Fast-path: skip the LLM for simple unambiguous commands (FR-A7), but ALWAYS execute
         # through the guarded _execute path so validation, policy, approval, taint, and audit apply.
         from . import fast_path
+        answer = fast_path.quick_answer(text)
+        if answer:
+            # A plain sum is worked out exactly here: no model, no command to approve.
+            await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path",
+                                      provider_label="Fast Path", model="local"))
+            await self._db(self.store.add_message, run.conversation_id, {"role": "assistant", "content": answer})
+            await self._broadcast(msg("assistant.delta", run_id=run.id, text=answer))
+            await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=False, has_tools=False,
+                                      input_tokens=0, output_tokens=0))
+            return
         fp = fast_path.match(text)
         if fp and fp.tool == "website_build" and fp.tool in tools.REGISTRY:
             if await self._build_site(run, text):

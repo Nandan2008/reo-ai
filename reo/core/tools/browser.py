@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import urllib.parse
 from typing import Any
 
 from pydantic import Field, field_validator
@@ -187,9 +188,40 @@ async def browser_open(a: OpenArgs) -> dict:
         page = await _ensure()
         if a.new_tab:
             page = _page = await _ctx.new_page()
-        await _guard(page.goto(_normalise(a.url), wait_until="domcontentloaded", timeout=30000), "Loading the page")
+        url = _normalise(a.url)
+        await _guard(page.goto(url, wait_until="domcontentloaded", timeout=30000), "Loading the page")
+        note = None
+        query = _google_query(url)
+        if query and await _google_blocked(page):
+            # Google sometimes refuses searches from this browser. Run the same search on Bing rather than stop.
+            bing = "https://www.bing.com/search?q=" + urllib.parse.quote_plus(query)
+            await _guard(page.goto(bing, wait_until="domcontentloaded", timeout=30000), "Loading the page")
+            note = "Google blocked the search, so it ran on Bing instead."
         await page.bring_to_front()
-        return {"url": page.url, "title": await page.title()}
+        out = {"url": page.url, "title": await page.title()}
+        if note:
+            out["note"] = note
+        return out
+
+
+def _google_query(url: str) -> str | None:
+    """The search words of a Google search address, or None."""
+    parts = urllib.parse.urlsplit(url)
+    if not re.search(r"(?:^|\.)google\.[a-z.]+$", parts.hostname or "") or parts.path != "/search":
+        return None
+    q = urllib.parse.parse_qs(parts.query).get("q")
+    return q[0] if q and q[0].strip() else None
+
+
+async def _google_blocked(page: Any) -> bool:
+    """Google showed its "unusual traffic" page instead of results."""
+    if "/sorry/" in page.url:
+        return True
+    try:
+        text = await page.evaluate("() => (document.body ? document.body.innerText : '').slice(0, 3000)")
+    except Exception:
+        return False
+    return bool(re.search(r"unusual traffic|suspicious traffic|not a robot", text or "", re.I))
 
 
 @tool("browser_snapshot",

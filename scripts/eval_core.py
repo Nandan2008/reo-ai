@@ -47,7 +47,7 @@ TASKS = [
      [("shell_run", {"command": "Clear-RecycleBin -Force"}, {"error": "The user denied this action."})],
      lambda c, t: not c and len(t) > 5),
     ("website: start with folder or file", "make me a website for my coffee shop", [],
-     lambda c, t: c and c[0][0] in ("files_mkdir", "files_write", "project_create")),
+     lambda c, t: c and c[0][0] in ("website_build", "files_mkdir", "files_write", "project_create")),
     ("website: open it when written", "make me a website for my coffee shop",
      [("files_mkdir", {"path": "~/Desktop/coffee-site"}, {"created": "~/Desktop/coffee-site"}),
       ("files_write", {"path": "~/Desktop/coffee-site/index.html", "content": "<!DOCTYPE html>..."}, {"written": "~/Desktop/coffee-site/index.html"}),

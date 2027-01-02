@@ -92,8 +92,8 @@ _p(r"^mute$", "volume_set", {"mute": True}, "Muted.")
 _p(r"^unmute$", "volume_set", {"mute": False}, "Unmuted.")
 
 # Media playback
-_p(r"^(?:play|resume|unpause)$", "media_control", {"action": "play_pause"}, "Playing.")
-_p(r"^pause$", "media_control", {"action": "play_pause"}, "Paused.")
+_p(r"^(?:play|resume|unpause)(?:\s+(?:it|this|that|the\s+(?:music|song)))?$", "media_control", {"action": "play_pause"}, "Playing.")
+_p(r"^pause(?:\s+(?:it|this|that|the\s+(?:music|song)))?$", "media_control", {"action": "play_pause"}, "Paused.")
 _p(r"^(?:next\s+(?:track|song)|skip)$", "media_control", {"action": "next"}, "Skipping to next track.")
 _p(r"^prev(?:ious)?\s+(?:track|song)$", "media_control", {"action": "previous"}, "Previous track.")
 _p(r"^stop\s+(?:music|playback|playing)$", "media_control", {"action": "stop"}, "Stopped playback.")
@@ -117,6 +117,10 @@ _p(r"^(?:take\s+a\s+)?screenshot$", "screen_capture", {}, "Taking a screenshot."
 # Clipboard
 _p(r"^(?:what(?:'s| is) (?:in|on) (?:my )?clipboard|show clipboard)$",
    "clipboard_read", {}, "Reading clipboard.")
+
+# Memory: "remember that ..." is always saved, never just acknowledged.
+_p(r"^(?:please\s+)?(?:remember|note|keep\s+in\s+mind)\s+(?:that\s+)?(?!(?:to|when|what|where|who|how|if)\b)(.{3,})$",
+   "memory_remember", None, "Got it, I'll remember that.")
 
 # Timers
 _p(r"^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(.+)$", "timer_set", None, "Setting timer for {0}.")
@@ -183,6 +187,9 @@ def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[st
         if pattern_args and "mute" in pattern_args:
             return dict(pattern_args)
         return {"change": -10}
+
+    if tool == "memory_remember" and groups and groups[0]:
+        return {"text": groups[0].strip()}
 
     if tool == "weather_get" and groups and groups[0]:
         return {"location": groups[0].strip()}
@@ -256,3 +263,56 @@ def match(text: str) -> Match | None:
             log.debug("fast-path matched %r -> %s(%s)", text, tool_name, args)
             return Match(tool=tool_name, args=args, spoken=spoken)
     return None
+
+
+# -- quick sums ---------------------------------------------------------------------------------------
+# "what's 18 percent of 3500" or "12 times 7": worked out exactly here, with no model and no command.
+_OPS = {"plus": "+", "minus": "-", "times": "*", "multiplied by": "*", "x": "*", "into": "*",
+        "divided by": "/", "over": "/", "to the power of": "**"}
+_SUM_RE = re.compile(r"^(?:what(?:'s| is)|how much is|calculate|compute|work out)?\s*(.+?)\s*\??$", re.I)
+
+
+def _number(text: str) -> str:
+    return f"{text:,.2f}".rstrip("0").rstrip(".") if isinstance(text, float) else f"{text:,}"
+
+
+def quick_answer(text: str) -> str | None:
+    """The answer to a plain sum, or None when the text is anything else."""
+    import ast
+    import operator
+
+    m = _SUM_RE.match(text.strip().rstrip(".!"))
+    if not m:
+        return None
+    expr = m.group(1).lower().replace(",", "")
+    pct = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:%|percent|per\s*cent)\s+of\s+(\d+(?:\.\d+)?)", expr)
+    if pct:
+        value = float(pct.group(1)) * float(pct.group(2)) / 100
+        value = int(value) if value == int(value) else round(value, 2)
+        return f"{pct.group(1)}% of {_number(float(pct.group(2)) if '.' in pct.group(2) else int(pct.group(2)))} is {_number(value)}."
+    for word, sym in sorted(_OPS.items(), key=lambda kv: -len(kv[0])):
+        expr = re.sub(rf"(?<=[\d\s)]){re.escape(word)}(?=[\s\d(])", f" {sym} ", expr)
+    if not re.fullmatch(r"[\d\s.+\-*/()]+", expr) or not re.search(r"\d\s*[-+*/]", expr):
+        return None
+    ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+           ast.Pow: operator.pow, ast.USub: operator.neg}
+
+    def ev(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in ops:
+            left, right = ev(node.left), ev(node.right)
+            if isinstance(node.op, ast.Pow) and abs(right) > 100:
+                raise ValueError("too big")
+            return ops[type(node.op)](left, right)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in ops:
+            return ops[type(node.op)](ev(node.operand))
+        raise ValueError("not a sum")
+
+    try:
+        value = ev(ast.parse(expr.strip(), mode="eval").body)
+    except (ValueError, SyntaxError, ZeroDivisionError, OverflowError):
+        return None
+    if isinstance(value, float):
+        value = int(value) if value.is_integer() else round(value, 4)
+    return f"That's {_number(value)}."

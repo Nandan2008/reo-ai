@@ -119,6 +119,11 @@ def _format_and_tokenize(
         spans.append((content_start, content_end))
         pos = content_end
 
+    # An assistant turn marked "train": false is history only: the model sees it but doesn't learn it.
+    said = [m for m in msgs if m.get("role") == "assistant"]
+    if len(said) == len(spans):
+        spans = [sp for sp, m in zip(spans, said) if m.get("train", True)]
+
     for idx, (tok_s, tok_e) in enumerate(offsets):
         if tok_e == tok_s:
             continue

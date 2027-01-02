@@ -4505,7 +4505,9 @@ class WhatTheModelActuallySends(unittest.TestCase):
              mock.patch.object(apps_module, "_powershell",
                                lambda *a, **kw: "NOTFOUND"), \
              mock.patch.object(reo_system, "control", lambda a, n=0: "Done."), \
+             mock.patch("reo.keys._powershell", lambda *a, **kw: "NOWINDOW"), \
              contextlib.redirect_stdout(io.StringIO()):
+            # keys._powershell is faked: prompt_antigravity really pastes and presses Enter in the front window
             for name in sorted(tools.FUNCTIONS):
                 for args in self.NONSENSE:
                     said = tools.run_tool(name, dict(args))
@@ -5194,6 +5196,12 @@ class AgenticAndVisualCapabilities(unittest.TestCase):
             res = tools.prompt_antigravity("")
             self.assertIn("Sent prompt to Antigravity", res)
             self.assertIn("Continue from where you left off", res)
+
+    def test_prompt_antigravity_sends_nothing_without_its_window(self):
+        with mock.patch("reo.keys._powershell", lambda script, env=None: "NOWINDOW"):
+            self.assertIn("didn't send anything", tools.prompt_antigravity("write a unit test"))
+        with mock.patch("reo.keys._powershell", lambda script, env=None: "NOFOCUS"):
+            self.assertIn("didn't send anything", tools.prompt_antigravity("write a unit test"))
 
     def test_prompt_antigravity_executes_script(self):
         with mock.patch("reo.keys._powershell", lambda script, env=None: "PROMPTED"):

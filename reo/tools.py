@@ -469,12 +469,13 @@ $target = Get-Process | Where-Object { $_.ProcessName -like "*Antigravity*" } | 
 if (-not $target) {
     $target = Get-Process | Where-Object { $_.MainWindowTitle -like "*Antigravity*" } | Select-Object -First 1
 }
-if ($target) {
-    $null = $shell.AppActivate($target.Id)
-} else {
-    $null = $shell.AppActivate("Antigravity")
-}
+# Paste only into Antigravity itself: with no Antigravity window, the keys would land in whatever is in front.
+if (-not $target) { Write-Output "NOWINDOW"; exit }
+if (-not $shell.AppActivate($target.Id)) { Write-Output "NOFOCUS"; exit }
 Start-Sleep -Milliseconds 400
+$front = Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);' -Name W -Namespace ReoAg -PassThru
+$fp = 0; $null = $front::GetWindowThreadProcessId($front::GetForegroundWindow(), [ref]$fp)
+if ($fp -ne $target.Id) { Write-Output "NOFOCUS"; exit }
 [System.Windows.Forms.Clipboard]::SetText($env:REO_PROMPT)
 Start-Sleep -Milliseconds 200
 [System.Windows.Forms.SendKeys]::SendWait("^v{ENTER}")
@@ -483,7 +484,9 @@ Write-Output "PROMPTED"
     result = _powershell(PS_ANTIGRAVITY, {"REO_PROMPT": prompt})
     if result.startswith("PROMPTED"):
         return f"Sent prompt to Antigravity: '{prompt[:60]}...'."
-    return f"Focused Antigravity and submitted prompt."
+    if result.startswith("NOWINDOW"):
+        return "Antigravity isn't open, so I didn't send anything."
+    return "I couldn't bring Antigravity to the front, so I didn't send anything."
 
 
 def build_site(name: str = "", html: str = "", css: str = "", js: str = "", framework: str = "static") -> str:

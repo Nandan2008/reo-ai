@@ -320,16 +320,17 @@ def _open(path: Path) -> None:
 
 class SiteArgs(Args):
     description: str = Field(..., min_length=3, max_length=2000, description="What the site is for, in the user's words")
-    html: str = Field(..., min_length=200, max_length=400_000,
-                      description="The complete index.html, written to the design brief")
+    html: str | None = Field(None, max_length=400_000,
+                             description="Optional: a complete index.html. Leave it out and Reo designs the page")
     folder: str | None = Field(None, max_length=200, description="Folder name; omit to name it from the description")
     open: bool = Field(True, description="Open it in the browser when done")
 
 
 async def _build(a: SiteArgs) -> dict[str, Any]:
-    html = extract_html(a.html) or (a.html if "<body" in a.html.lower() else None)
+    raw = a.html or ""
+    html = extract_html(raw) or (raw if "<body" in raw.lower() else None)
     if not html:
-        raise ToolError("That is not a complete HTML page. Write the whole index.html, starting with <!DOCTYPE html>.")
+        raise ToolError("No page could be designed this time. Try again in a moment.")
     base = sites_folder()
     name = re.sub(r"[^A-Za-z0-9 _-]", "", a.folder or "").strip() or _slug(a.description)
     folder = base / name
@@ -346,8 +347,8 @@ async def _build(a: SiteArgs) -> dict[str, Any]:
     return {"path": str(page), "folder": str(folder), "opened": a.open, **report}
 
 
-@tool("website_build", "Save and open a website: give the complete index.html (one file with its CSS and JS). "
-      "Reo adds scroll animations and motion, swaps broken photos, and checks it in a hidden browser.",
+@tool("website_build", "Make a website, web page, web app or browser game and open it. Give what the user asked "
+      "for in description; Reo designs the page, adds motion and checks it.",
       SiteArgs, Tier.T2, summary=lambda a: f"Build a website: {a.description[:60]}")
 async def website_build(a: SiteArgs) -> dict:
     return await _build(a)

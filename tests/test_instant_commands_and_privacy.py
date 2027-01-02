@@ -23,6 +23,8 @@ class InstantCommandTests(unittest.TestCase):
         "type hello": ("ui_type", {"text": "hello"}),
         "previous song": ("media_control", {"action": "previous"}),
         "open notepad": ("apps_open", {"name": "notepad"}),
+        "pause it": ("media_control", {"action": "play_pause"}),
+        "resume the music": ("media_control", {"action": "play_pause"}),
     }
 
     def test_instant_commands_map_to_valid_calls(self):
@@ -32,6 +34,33 @@ class InstantCommandTests(unittest.TestCase):
             assert m is not None
             self.assertEqual((m.tool, m.args), (tool, args), text)
             tools.REGISTRY[m.tool].validate(m.args)
+
+    def test_remember_that_is_always_saved(self):
+        m = fast_path.match("remember that my favourite colour is teal")
+        assert m is not None
+        self.assertEqual((m.tool, m.args), ("memory_remember", {"text": "my favourite colour is teal"}))
+        tools.REGISTRY[m.tool].validate(m.args)
+        for text in ("remember to call mom at 6", "remember when we went to goa"):
+            m = fast_path.match(text)
+            self.assertFalse(m and m.tool == "memory_remember", text)
+
+    def test_plain_sums_are_worked_out_exactly(self):
+        cases = {"what's 18 percent of 3500": "18% of 3,500 is 630.", "15% of 2400": "15% of 2,400 is 360.",
+                 "what is 12 times 7": "That's 84.", "calculate (3+4)*2": "That's 14.",
+                 "what is 10 divided by 4": "That's 2.5."}
+        for text, want in cases.items():
+            self.assertEqual(fast_path.quick_answer(text), want, text)
+        for text in ("what time is it", "what is the capital of france", "open notepad", "what is 5 minus",
+                     "what is 9 to the power of 999999"):
+            self.assertIsNone(fast_path.quick_answer(text), text)
+
+    def test_a_blocked_google_search_is_recognised(self):
+        from reo.core.tools.browser import _google_query
+        self.assertEqual(_google_query("https://www.google.com/search?q=ceo+of+nvidia"), "ceo of nvidia")
+        self.assertEqual(_google_query("https://www.google.co.in/search?q=gold+rate"), "gold rate")
+        for url in ("https://www.google.com/", "https://www.youtube.com/results?search_query=x",
+                    "https://evilgoogle.com/search?q=x"):
+            self.assertIsNone(_google_query(url), url)
 
     def test_a_real_task_still_goes_to_the_model(self):
         for text in ("type a poem about rain", "open notes.txt and summarise it", "scroll down and find the price"):
