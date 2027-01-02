@@ -7,7 +7,7 @@ function readToken(): string | null {
   const m = /[#&]t=([A-Za-z0-9_-]{16,128})/.exec(window.location.hash);
   if (m) {
     try { sessionStorage.setItem('reo.t', m[1]); } catch { /* storage may be unavailable */ }
-    history.replaceState(null, '', window.location.pathname);
+    history.replaceState(null, '', window.location.pathname + window.location.search); // ?mini= stays
     return m[1];
   }
   try { return sessionStorage.getItem('reo.t'); } catch { return null; }

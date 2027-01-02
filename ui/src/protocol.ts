@@ -16,7 +16,7 @@ export interface Settings {
   voice: { speak: boolean; auto_send: boolean; quiet_ms: number; wake_word: boolean; wake_sensitivity: number; wake_keys: string;
     wake_ack: boolean; wake_reply: string; wake_aliases: string[];
     stt_model: string; corrections: Record<string, string>; trained_at: string | null; tts_voice: string; wake_listen: boolean;
-    listen_window_s: number; listen_pause_s: number;
+    listen_window_s: number; listen_pause_s: number; mini_bar?: boolean;
     stt_engine: string; stt_cloud_model: string; tts_engine: string; tts_cloud_model: string; tts_cloud_voice: string };
   background?: { keep_running: boolean; start_at_login: boolean };
   max_steps: number;
@@ -225,6 +225,8 @@ export type ClientMessage =
   | { type: 'approval.respond'; approval_id: string; decision: 'allow' | 'deny'; remember: boolean }
   | { type: 'conversation.new' }
   | { type: 'voice.listen' }
+  | { type: 'voice.stop' }
+  | { type: 'site.open'; path: string; reveal: boolean }
   | { type: 'settings.set'; patch: Partial<Settings> | Record<string, unknown> }
   | { type: 'secret.set'; provider: string; value: string }
   | { type: 'providers.refresh'; retest?: boolean }

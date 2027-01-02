@@ -1,0 +1,55 @@
+/* The mini bar and its answer card, in Reo's night colours. The windows are see-through, so only the pill and the
+   card are drawn; the 10px around them holds their shadow. */
+html.is-mini, html.is-mini body, html.is-mini #root { background: transparent !important; overflow: hidden; }
+html.is-mini body { margin: 0; font-family: 'Figtree', system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+
+.mini-root { position: fixed; inset: 0; display: flex; padding: 10px; box-sizing: border-box; }
+.mini-root--bar { align-items: center; justify-content: center; }
+.mini-root--toast { align-items: flex-start; justify-content: flex-end; }
+
+.mini-bar, .mini-toast {
+  background: rgba(23, 28, 68, 0.97); color: #f3f4ff; border: 1px solid rgba(201, 204, 232, 0.16);
+  box-shadow: 0 8px 22px rgba(3, 5, 20, 0.55);
+  animation: mini-in 0.22s cubic-bezier(.2, .8, .2, 1);
+}
+@keyframes mini-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* The bar */
+.mini-bar { display: flex; align-items: center; gap: 14px; width: 100%; height: 64px; box-sizing: border-box;
+  padding: 0 12px 0 10px; border-radius: 999px; }
+.mini-bar__open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; height: 100%;
+  background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mini-bar__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mini-bar__text small { display: block; font-size: 12px; font-weight: 600; color: #c4b5fd; margin-bottom: 1px; }
+.mini-bar--approval .mini-bar__text small { color: #f5b82e; }
+.mini-bar--ready .mini-bar__text small { color: #8a90be; }
+.mini-bar__text span { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.mini-bars { display: flex; align-items: center; gap: 4px; height: 26px; }
+.mini-bars i { width: 4px; border-radius: 3px; background: linear-gradient(180deg, #ff6b3d, #ff3d7f 40%, #8b5cf6 75%, #38bdf8); transition: height .1s; }
+
+/* Buttons: quiet outlines; the main action is solid white */
+.mini-btn { font: inherit; font-size: 13px; font-weight: 600; color: #f3f4ff; background: transparent; cursor: pointer;
+  border: 1px solid rgba(201, 204, 232, 0.22); border-radius: 999px; padding: 8px 16px; transition: background .15s; }
+.mini-btn:hover { background: rgba(201, 204, 232, 0.1); }
+.mini-btn--primary { background: #f3f4ff; border-color: #f3f4ff; color: #0e1230; }
+.mini-btn--primary:hover { background: #dfe1f7; }
+.mini-btn--quiet { color: #b5badf; }
+.mini-btn--icon { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; color: #b5badf; }
+.mini-btn--icon:hover { color: #f3f4ff; }
+.mini-btn:focus-visible, .mini-x:focus-visible, .mini-bar__open:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 2px; }
+
+/* The answer card */
+.mini-toast { width: 100%; box-sizing: border-box; border-radius: 18px; padding: 16px 18px; }
+.mini-toast__head { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14.5px; margin-bottom: 8px; }
+.mini-toast p { margin: 0; font-size: 13px; line-height: 1.5; color: #b5badf;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mini-toast__acts { display: flex; gap: 8px; margin-top: 12px; }
+.mini-toast__acts .mini-btn { border-radius: 10px; }
+.mini-x { margin-left: auto; background: none; border: 0; color: #8a90be; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.mini-x:hover { color: #f3f4ff; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-bar, .mini-toast { animation: none; }
+  .mini-bar--ready .mini-orb { animation: none; }
+}

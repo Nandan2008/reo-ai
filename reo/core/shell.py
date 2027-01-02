@@ -79,7 +79,8 @@ def _force_foreground_windows() -> bool:
 
 
 def run_window(url: str, window_ref: dict[str, Any], title: str = "Reo", hidden: bool = False,
-               on_closing: Callable[[], bool] | None = None) -> None:
+               on_closing: Callable[[], bool] | None = None,
+               extra_windows: Callable[[Any], None] | None = None) -> None:
     """Blocks on the main thread until the window is closed.
 
     `on_closing` is asked before any close (the HUD's button, Alt+F4, the taskbar); returning False keeps the
@@ -92,6 +93,13 @@ def run_window(url: str, window_ref: dict[str, Any], title: str = "Reo", hidden:
         frameless=True, easy_drag=False, background_color="#05080D", text_select=True, hidden=hidden,
     )
     window_ref["win"] = window
+    if extra_windows is not None:
+        try:
+            extra_windows(webview)  # the mini bar; Reo works without it
+        except Exception:  # noqa: BLE001
+            import logging
+
+            logging.getLogger(__name__).exception("the mini bar windows could not be made")
     if on_closing is not None:
         window.events.closing += on_closing
     # Web view user data would default to a folder in the user profile; keep it with the project data.

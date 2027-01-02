@@ -95,6 +95,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
               "tts_voice": "",  # "" = the first installed male English voice
               "wake_listen": True,  # after the name, keep listening for the whole request
               "listen_window_s": 10, "listen_pause_s": 2.5,
+              "mini_bar": True,  # while Reo is in the background, listen and report in a small bar, not the window
               # Speech engines (see speech.py). "local"/"system" stay on this computer.
               "stt_engine": "local", "stt_cloud_model": "", "tts_engine": "system", "tts_cloud_model": "",
               "tts_cloud_voice": ""},  # how long to listen; act sooner after this much quiet

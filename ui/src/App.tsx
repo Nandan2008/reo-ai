@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Brain, ClipboardList, ListChecks, MessageSquare, Minus, Moon, Settings as Cog, Square, Sun, WifiOff, Wrench, X } from 'lucide-react';
+import { Brain, ClipboardList, ListChecks, MessageSquare, Minus, Moon, Plus, Settings as Cog, Square, Sun, WifiOff, Wrench, X } from 'lucide-react';
 import { AuditView } from './Audit';
 import { Console } from './Console';
 import { Onboarding } from './Onboarding';
@@ -30,7 +30,7 @@ function ThemeButton() {
   const look = resolveLook(theme);
   const next: ThemeId = look === 'ember' ? 'paper' : 'ember';
   const Icon = look === 'ember' ? Moon : Sun;
-  const label = look === 'ember' ? 'Dark (Ember)' : 'Light (Paper)';
+  const label = look === 'ember' ? 'Night' : 'Day';
   return (
     <button type="button" className="iconbtn" onClick={() => send({ type: 'settings.set', patch: { theme: next } })}
       aria-label={`Theme: ${label}. Switch to ${next === 'paper' ? 'light' : 'dark'}`} title={`Theme: ${label} · click to switch`}>
@@ -64,6 +64,8 @@ function TitleBar() {
   const pending = useHud((s) => s.approvals.length);
   const open = useHud((s) => s.selfheal.faults.filter((f) => f.status === 'open' || f.status === 'proposed').length);
   const wake = useHud((s) => s.integrations?.wake);
+  const hasHistory = useHud((s) => s.transcript.length > 0);
+  const busy = useHud((s) => s.busy);
   const spoken = name.replace(/\./g, '');
   useEffect(() => { document.title = spoken; }, [spoken]);
   return (
@@ -71,6 +73,11 @@ function TitleBar() {
       <div className="titlebar__brand pywebview-drag-region">
         <span className={`wordmark wordmark--${mode}`} aria-label={`${spoken}, ${mode}`}><i aria-hidden="true" />{spoken.toLowerCase()}</span>
       </div>
+      {view === 'console' && (
+        <button type="button" className="newchat" disabled={!hasHistory || busy} onClick={() => send({ type: 'conversation.new' })}>
+          <Plus size={14} aria-hidden="true" /> New chat
+        </button>
+      )}
 
       <nav className="topnav" aria-label="Primary">
         {NAV.map(({ id, label, key, icon: Icon }) => (

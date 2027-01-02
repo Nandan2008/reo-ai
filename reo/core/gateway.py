@@ -124,7 +124,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                                                                   "trained_at", "tts_voice", "wake_listen", "stt_engine",
                                                                   "stt_cloud_model", "tts_engine", "tts_cloud_model",
                                                                   "tts_cloud_voice",
-                                                                  "listen_window_s", "listen_pause_s"}:
+                                                                  "listen_window_s", "listen_pause_s", "mini_bar"}:
                 raise ValueError("invalid voice settings")
             if "wake_sensitivity" in value and not (isinstance(value["wake_sensitivity"], int | float)
                                                     and 0.1 <= value["wake_sensitivity"] <= 0.85):
@@ -139,7 +139,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             for name in ("stt_cloud_model", "tts_cloud_model", "tts_cloud_voice"):
                 if name in value and not (isinstance(value[name], str) and re.fullmatch(r"[\w./:\-]{0,80}", value[name])):
                     raise ValueError(f"voice.{name} must be a short model or voice id")
-            for flag in ("wake_word", "wake_ack", "wake_listen"):
+            for flag in ("wake_word", "wake_ack", "wake_listen", "mini_bar"):
                 if flag in value and not isinstance(value[flag], bool):
                     raise ValueError(f"voice.{flag} must be true or false")
             if "listen_window_s" in value and not (isinstance(value["listen_window_s"], int | float)
@@ -860,6 +860,12 @@ class Hub:
                     reason = ("Reo is already listening." if self.wake.state == "listening" and self.wake.capture_enabled
                               else "The microphone is off. Turn on Listen for the wake word in Settings, then try again.")
                     await ws.send_text(json.dumps(msg("notice", level="warn", message=reason)))
+            case protocol.VoiceStop():
+                await asyncio.to_thread(self.wake.finish_now)
+            case protocol.SiteOpen(path=path, reveal=reveal):
+                from reo.core.minibar import open_site
+                if not await asyncio.to_thread(open_site, path, reveal):
+                    await ws.send_text(json.dumps(msg("notice", level="warn", message="That page isn't in Reo Sites any more.")))
             case protocol.SettingsSet():
                 try:
                     patch = validate_settings_patch(m.patch)

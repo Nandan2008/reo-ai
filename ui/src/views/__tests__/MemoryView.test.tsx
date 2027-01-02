@@ -24,7 +24,7 @@ describe('MemoryView virtualization and API behavior', () => {
 
   it('renders MemoryView loading/header shell cleanly', () => {
     const html = renderToStaticMarkup(<MemoryView />);
-    expect(html).toContain('Memory Viewer');
+    expect(html).toContain('<h1>Memory</h1>');
     expect(html).toContain('Export JSON');
     expect(html).toContain('Loading memories');
   });

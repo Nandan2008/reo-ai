@@ -6,18 +6,28 @@ import '@fontsource/playfair-display/400-italic.css';
 import '@fontsource/playfair-display/500-italic.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource/figtree/400.css';
+import '@fontsource/figtree/500.css';
+import '@fontsource/figtree/600.css';
 import './styles.css';
+import './night.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { MiniBar, MiniToast } from './Mini';
 import { ErrorBoundary } from './ErrorBoundary';
 import { connect } from './socket';
 import { useHud } from './store';
 
+// The mini bar windows load this page with ?mini=bar or ?mini=toast (see reo/core/minibar.py).
+const mini = new URLSearchParams(window.location.search).get('mini');
+if (mini) document.documentElement.classList.add('is-mini');
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      {mini === 'bar' ? <MiniBar /> : mini === 'toast' ? <MiniToast /> : <App />}
     </ErrorBoundary>
   </StrictMode>,
 );

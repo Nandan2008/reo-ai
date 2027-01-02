@@ -40,3 +40,22 @@ export function parsePairs(text: string): Record<string, string> | null {
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
 export const KEY_STORE = IS_MAC ? 'the macOS Keychain' : 'Windows Credential Manager';
 export const OS_NAME = IS_MAC ? 'macOS' : 'Windows';
+
+const SITE_RE = /([A-Za-z]:\\[^\n"]*?Reo Sites\\[^\n"]*?\\index\.html)/;
+
+/** A reply without the sentence that spells out where a site was saved: its card shows that. */
+export function withoutSitePath(text: string): string {
+  const site = findSite(text);
+  if (!site) return text;
+  return text.split(/(?<=[.!?])\s+/).filter((sentence) => !sentence.includes(site.path)).join(' ').trim() || text;
+}
+
+/** The page Reo made, if a reply names one: its index.html path and the folder's name as a title. */
+export function findSite(text: string): { path: string; name: string; title: string } | null {
+  const m = SITE_RE.exec(text);
+  if (!m) return null;
+  const parts = m[1].split('\\');
+  const name = parts[parts.length - 2] ?? 'site';
+  const words = name.replace(/-\d+$/, '').replace(/[-_]+/g, ' ').trim();
+  return { path: m[1], name, title: words ? words.replace(/\b\w/g, (c) => c.toUpperCase()) : 'Your site' };
+}

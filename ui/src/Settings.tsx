@@ -255,6 +255,10 @@ function WakeControls({ settings }: { settings: SettingsT }) {
             </>
           )}
           <label className="check">
+            <input type="checkbox" checked={v.mini_bar ?? true} onChange={(e) => patch({ voice: { mini_bar: e.target.checked } })} />
+            <span><strong>Show a mini bar instead of opening Reo</strong><small>When you talk to Reo from another app, a small bar at the bottom of the screen shows what it hears and what it is doing, and a card says when it is done. Reo's window stays out of your way.</small></span>
+          </label>
+          <label className="check">
             <input type="checkbox" checked={v.wake_ack} onChange={(e) => patch({ voice: { wake_ack: e.target.checked } })} />
             <span><strong>Answer with a chime and “{v.wake_reply || 'Yes?'}”</strong><small>So you know Reo heard you even when you are not looking at the screen.</small></span>
           </label>

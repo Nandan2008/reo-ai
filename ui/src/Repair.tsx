@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import type { Fault } from './protocol';
 import { send } from './socket';
 import { useHud } from './store';
+import { SystemCard } from './Console';
 
 const STATUS: Record<Fault['status'], string> = {
   open: 'Open', diagnosing: 'Diagnosing…', checking: 'Testing the repair…', proposed: 'Repair ready',
@@ -70,6 +71,7 @@ export function RepairView() {
         <p className="muted">Faults Reo has noticed in itself. Services that stop are restarted automatically. Code is changed only when you press Apply on a repair you have read.</p>
         <button className="btn" type="button" onClick={() => send({ type: 'selfheal.action', action: 'list' })}><RefreshCw size={14} aria-hidden="true" /> Refresh</button>
       </header>
+      <SystemCard />
       <section aria-labelledby="repair-faults">
         <h2 id="repair-faults">Faults</h2>
         {active.length === 0 ? <p className="muted">No faults recorded. Reo is healthy.</p>

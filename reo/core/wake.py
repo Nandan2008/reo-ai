@@ -391,6 +391,7 @@ class WakeListener:
         self._capture_started = 0.0  # when the current listening window opened
         self._capture_parts: list[str] = []  # everything said since the name, one entry per utterance
         self._capture_closing = False  # a "close" marker is already queued behind the pending utterances
+        self._send_now = False  # the user pressed Send: finish the request now instead of waiting for the pause
         self.on_level: Callable[[float], None] | None = None  # microphone level while listening for a request
         self._heard_in_window = False  # part of a request has been gathered in the current listening window
         self.near_misses: deque[str] = deque(maxlen=6)  # phrases the wake model half-recognised (memory only)
@@ -551,6 +552,13 @@ class WakeListener:
             return False
         return self._fire_early(1.0, source)
 
+    def finish_now(self) -> bool:
+        """The user pressed Send: act on what has been said so far without waiting for the pause."""
+        if not self.capturing:
+            return False
+        self._send_now = True
+        return True
+
     def _fire_early(self, score: float, source: str) -> bool:
         """The name was just heard. Wake at once and, in listening mode, open the window for the request."""
         with self._fire_lock:
@@ -572,6 +580,7 @@ class WakeListener:
         self._capture_parts = []
         self._capture_closing = False
         self._heard_in_window = False
+        self._send_now = False
 
     def _fire_final(self, score: float, command: str, heard_name: bool, text: str = "") -> None:
         """An utterance ended. `command` is what followed the name in it; `text` is everything that was said.
@@ -838,7 +847,7 @@ class WakeListener:
                                     quiet_since = 0.0
                                 elif quiet_since == 0.0:
                                     quiet_since = now
-                                close = should_close_capture(
+                                close = self._send_now or should_close_capture(
                                     now, opened=self._capture_started, until=self._capture_until,
                                     speaking=segmenter.active, quiet_since=quiet_since, heard=self._heard_in_window,
                                     pause=self.listen_pause)

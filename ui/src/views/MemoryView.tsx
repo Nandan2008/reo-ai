@@ -161,8 +161,8 @@ export function MemoryView() {
     <div className="page memview">
       <header className="page__head">
         <div>
-          <span className="label">LOCAL MEMORY BANK</span>
-          <h1>Memory Viewer</h1>
+          <span className="label">Kept on this PC</span>
+          <h1>Memory</h1>
         </div>
         <div className="memview__actions">
           {checkedIds.size > 0 && (

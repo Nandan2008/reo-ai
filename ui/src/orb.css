@@ -1,0 +1,24 @@
+/* Reo's orb, shared by the main window, the mini bar and its card. */
+/* The orb: a swirl of ember, rose, violet and sky light inside a clear glass ball. It turns slowly at rest, faster
+   while Reo works, and brightens and swells with your voice (--lvl, 0..1). */
+.mini-orb { position: relative; width: 44px; height: 44px; flex: none; display: block;
+  transform: scale(calc(1 + var(--lvl, 0) * .12)); transition: transform .12s; }
+.mini-orb__swirl, .mini-orb__glass { position: absolute; inset: 3px; border-radius: 50%; }
+.mini-orb__swirl { background: conic-gradient(from 200deg, #ff6b3d, #ff3d7f, #8b5cf6, #38bdf8, #ffb25b, #ff6b3d);
+  filter: blur(3px) saturate(calc(1 + var(--lvl, 0) * .4)) brightness(calc(1 + var(--lvl, 0) * .35));
+  animation: mini-spin 9s linear infinite; }
+.mini-orb__glass { background: radial-gradient(circle, rgba(255, 255, 255, 0) 40%, rgba(0, 0, 0, .35) 100%),
+  radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .85) 0, rgba(255, 255, 255, 0) 30%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35), 0 0 calc(14px + var(--lvl, 0) * 18px) rgba(255, 90, 120, .45); }
+.mini-orb.is-busy .mini-orb__swirl { animation-duration: 1.6s; }
+.mini-orb--small { width: 22px; height: 22px; }
+.mini-orb--small .mini-orb__swirl, .mini-orb--small .mini-orb__glass { inset: 1px; }
+.mini-orb--small .mini-orb__swirl { filter: blur(1.5px); }
+.mini-orb.is-error .mini-orb__swirl { background: conic-gradient(from 200deg, #e5484d, #ff6b6b, #b4232a, #e5484d); }
+@keyframes mini-spin { to { transform: rotate(360deg); } }
+
+.mini-orb.is-amber .mini-orb__swirl { background: conic-gradient(from 200deg, #f5b82e, #ff8a3d, #ffd36e, #f5b82e); }
+.mini-orb.is-off { filter: grayscale(1) brightness(.7); }
+.mini-orb.is-off .mini-orb__swirl { animation: none; }
+@keyframes mini-breathe { 50% { filter: brightness(1.18); } }
+@media (prefers-reduced-motion: reduce) { .mini-orb__swirl { animation: none; } }

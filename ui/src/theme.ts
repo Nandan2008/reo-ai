@@ -5,9 +5,9 @@ import type { ThemeId } from './protocol';
 export type Look = 'ember' | 'paper';
 
 export const THEME_CHOICES: { id: ThemeId; name: string; help: string }[] = [
-  { id: 'auto', name: 'Match Windows', help: 'Ember after dark, Paper in the day — follows your Windows setting.' },
-  { id: 'ember', name: 'Ember', help: 'Warm graphite with an ember accent. Easy on the eyes at night.' },
-  { id: 'paper', name: 'Paper', help: 'Warm paper and ink. Calm and readable in daylight.' },
+  { id: 'auto', name: 'Match Windows', help: 'Night after dark, Day in the daytime. Follows your Windows setting.' },
+  { id: 'ember', name: 'Night', help: 'Deep indigo, lit by the aurora. Easy on the eyes.' },
+  { id: 'paper', name: 'Day', help: 'Soft white and ink. Calm and readable in daylight.' },
 ];
 
 const prefersLight = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches;

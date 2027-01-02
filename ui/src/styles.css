@@ -937,13 +937,9 @@ kbd { font: 500 11px/1 var(--font-mono); padding: 3px 6px; border-radius: 5px; b
 
 .presence { display: grid; gap: 2px; }
 .presence__words { display: flex; align-items: baseline; gap: var(--s3); min-width: 0; }
-.presence__state { display: inline-flex; align-items: center; gap: 8px; font: 600 13px/1.2 var(--font-prose); color: var(--text); white-space: nowrap; }
-.presence__state i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-.presence--listening .presence__state i, .presence--thinking .presence__state i, .presence--acting .presence__state i { background: var(--ion); animation: breathe 1.2s ease-in-out infinite; }
+.presence__state { display: inline-flex; align-items: center; gap: 10px; font: 600 13px/1.2 var(--font-prose); color: var(--text); white-space: nowrap; }
 .presence--approval .presence__state { color: var(--amber); }
-.presence--approval .presence__state i { background: var(--amber); }
 .presence--fault .presence__state, .presence--offline .presence__state { color: var(--danger); }
-.presence--fault .presence__state i, .presence--offline .presence__state i { background: var(--danger); }
 .presence__hint { font-size: 12.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .presence__line { display: block; width: 100%; height: 34px; }
 

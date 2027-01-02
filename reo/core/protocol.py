@@ -48,6 +48,18 @@ class VoiceListen(_Client):
     type: Literal["voice.listen"]
 
 
+class SiteOpen(_Client):
+    """A result card's buttons: open a page Reo made, or show its folder. Only pages inside Reo Sites."""
+    type: Literal["site.open"]
+    path: str = Field(min_length=1, max_length=1024)
+    reveal: bool = False
+
+
+class VoiceStop(_Client):
+    """The mini bar's Send button: finish the spoken request now, without waiting for the pause."""
+    type: Literal["voice.stop"]
+
+
 class SettingsSet(_Client):
     type: Literal["settings.set"]
     patch: dict[str, Any]
@@ -116,14 +128,14 @@ class RunCenter(_Client):
 
 
 ClientMessage = Annotated[
-    Hello | UserMessage | RunCancel | ApprovalRespond | ConversationNew | VoiceListen | SettingsSet | SecretSet
+    Hello | UserMessage | RunCancel | ApprovalRespond | ConversationNew | VoiceListen | VoiceStop | SiteOpen | SettingsSet | SecretSet
     | ProvidersRefresh | AuditQuery | WindowControl | WakeCalibrate | VoiceTrain | VoicePreview | SelfHeal | ClientError | RunCenter,
     Field(discriminator="type"),
 ]
 client_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
 
 CLIENT_TYPES = frozenset({
-    "hello", "user.message", "run.cancel", "approval.respond", "conversation.new", "voice.listen", "settings.set", "secret.set",
+    "hello", "user.message", "run.cancel", "approval.respond", "conversation.new", "voice.listen", "voice.stop", "site.open", "settings.set", "secret.set",
     "providers.refresh", "audit.query", "window.control", "wake.calibrate", "voice.train", "voice.preview",
     "selfheal.action", "client.error", "runs.action",
 })

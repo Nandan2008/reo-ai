@@ -151,21 +151,39 @@ def main() -> None:
         except Exception:
             log.exception("bringing the window forward failed")
 
+    def mini_on() -> bool:
+        """Listen in the mini bar instead of bringing the window forward? (Settings → Voice.)"""
+        if not window_ref.get("mini"):
+            return False
+        try:
+            return bool((hub.store.get_settings().get("voice") or {}).get("mini_bar", True))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def wake_forward() -> None:
+        """The wake word or the talk hotkey: with the mini bar on, Reo listens where you are and stays out of the way."""
+        if not mini_on():
+            bring_forward()
+
     def summon() -> None:
-        bring_forward()
+        wake_forward()
         hub.call_soon(lambda: hub.broadcast(msg("ui.focus", reason="hotkey")))
         hub.call_soon(lambda: asyncio.to_thread(hub.wake.trigger_listen, "hotkey"))
+
+    def open_from_tray() -> None:
+        bring_forward()
+        hub.call_soon(lambda: hub.broadcast(msg("ui.focus", reason="hotkey")))
 
     def kill() -> None:
         hub.call_soon(lambda: hub.orchestrator.cancel("Stopped by kill switch."))
 
-    hub.summon = bring_forward
+    hub.summon = wake_forward
     hotkeys = HotkeyThread(summon, kill)
     hotkeys.start()
     if not args.no_window and tray.AVAILABLE:
         stored = hub.store.get_settings()
         name = (stored.get("assistant_name") or "Reo").replace(".", "")
-        icon = tray.Tray(name, on_open=summon, on_quit=quit_app,
+        icon = tray.Tray(name, on_open=open_from_tray, on_quit=quit_app,
                          on_toggle_wake=lambda on: hub.call_soon(lambda: hub.set_wake_word(on)),
                          status=hub.background_status)
         if icon.start():
@@ -191,7 +209,22 @@ def main() -> None:
             settings = Store(DB_PATH).get_settings()
             title = (settings.get("assistant_name") or "Reo").replace(".", "")
             hidden = args.background and background["icon"] is not None  # never hidden with no way to reach it
-            run_window(url, window_ref, title=title, hidden=hidden, on_closing=closing)
+            def make_mini(webview: Any) -> None:
+                from . import minibar
+
+                minis = minibar.create(webview, url, title, bring_forward, mini_on)
+                window_ref["mini"] = minis
+
+                def close_minis() -> None:  # the app only ends when every window is gone
+                    for w in minis.values():
+                        try:
+                            w.destroy()
+                        except Exception:  # noqa: BLE001
+                            pass
+
+                window_ref["win"].events.closed += close_minis
+
+            run_window(url, window_ref, title=title, hidden=hidden, on_closing=closing, extra_windows=make_mini)
     except KeyboardInterrupt:
         pass
     finally:

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useHud } from './store';
+import { Orb, type OrbTone } from './Orb';
 
 /**
  * Presence: one living line that says what Reo is doing, in place of a decorative orb.
@@ -118,8 +119,13 @@ const WORDS: Record<Mode, string> = {
   idle: 'Ready', listening: 'Listening', thinking: 'Thinking', acting: 'Working', approval: 'Needs your OK', fault: 'Something went wrong', offline: 'Reconnecting',
 };
 
+const TONE: Record<Mode, OrbTone> = {
+  idle: 'normal', listening: 'normal', thinking: 'normal', acting: 'normal', approval: 'amber', fault: 'error', offline: 'off',
+};
+
 export function Presence() {
   const mode = usePresenceMode();
+  const level = useHud((s) => s.voice.level);
   const detail = useHud((s) => s.agentDetail);
   const hotkey = useHud((s) => s.hotkeys.summon);
   const wake = useHud((s) => s.integrations?.wake);
@@ -133,7 +139,7 @@ export function Presence() {
   return (
     <div className={`presence presence--${mode}`} role="status" aria-live="polite">
       <div className="presence__words">
-        <span className="presence__state"><i aria-hidden="true" />{WORDS[mode]}</span>
+        <span className="presence__state"><Orb small level={mode === 'listening' ? level : 0} busy={mode === 'thinking' || mode === 'acting'} tone={TONE[mode]} />{WORDS[mode]}</span>
         {hint && <span className="presence__hint" title={hint}>{hint}</span>}
       </div>
       <PresenceLine mode={mode} />
