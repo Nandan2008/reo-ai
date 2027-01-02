@@ -126,5 +126,73 @@ class Rendering(unittest.TestCase):
         self.assertTrue(re.search(r"<h1[^>]*>Expense tracker</h1>", page))
 
 
+class TopicPageTests(unittest.TestCase):
+    """A page about a famous person or thing: true facts and real photos, and none of a shop's parts."""
+
+    FACTS = ("Enzo Ferrari (1898-1988) founded Scuderia Ferrari in 1929. Ferrari won nine World Drivers' "
+             "Championships and 8 World Constructors' Championships during his lifetime. The 125 S of 1947 ...")
+    CONTENT = {
+        "name": "Enzo Ferrari", "kind": "founder of Ferrari", "headline": "The man behind the red car",
+        "about": {"title": "The Commendatore", "text": "A made-up retelling.",
+                  "points": ["Founded Scuderia Ferrari in 1929", "Won 23 championships"]},
+        "stats": [{"value": "9", "label": "Drivers' titles"}, {"value": "8", "label": "Constructors' titles"},
+                  {"value": "1947", "label": "First road car"}, {"value": "23", "label": "Invented number"}],
+        "timeline": [{"year": "1898", "text": "Born in Modena"}, {"year": "1929", "text": "Founds Scuderia Ferrari"},
+                     {"year": "1666", "text": "A date that is not in the article"}],
+        "items_title": "Legendary cars",
+        "items": [{"name": "Ferrari 250 GTO", "text": "A wrong line from the brain", "tag": "classic"},
+                  {"name": "Ferrari F40", "text": "Its own line", "tag": "modern"}],
+        "testimonials": [{"quote": "Best shop ever", "name": "Rajesh"}],
+        "contact": {"address": "Ferrari World, Bengaluru", "email": "info@ferrari.com", "phone": "+91 80 4962 5000"},
+        "_photos": {"subject": "https://upload.wikimedia.org/enzo.jpg",
+                    "items": ["https://upload.wikimedia.org/250gto.jpg", ""]},
+        "_item_text": ["The Ferrari 250 GTO is a V12 grand tourer produced from 1962 to 1964.", ""],
+        "_source": "https://en.wikipedia.org/wiki/Enzo_Ferrari", "_facts": FACTS,
+        "_lead": "Enzo Ferrari was an Italian racing driver and entrepreneur. He founded Scuderia Ferrari.",
+    }
+
+    def test_the_subject_is_found_in_the_request(self):
+        from reo.core.tools.site_templates import topic_subject
+        cases = {
+            "build me a site based on enzo ferrari as he is the creator of ferrari and also display about the ferrari cars":
+                "Enzo Ferrari",
+            "make a website about the history of the taj mahal": "Taj Mahal",
+            "make a fan site for Lionel Messi": "Lionel Messi",
+            "a tribute to A. P. J. Abdul Kalam": "A. P. J. Abdul Kalam",
+            "make a site about the life of mahatma gandhi": "Mahatma Gandhi",
+        }
+        for request, subject in cases.items():
+            self.assertEqual(topic_subject(request), subject, request)
+        for request in ("create a page about my bakery", "make a website about our yoga studio",
+                        "make a website about a cafe", "make a website for my flower shop Petal Lane in Pune",
+                        "make a birthday page for my brother Karan"):
+            self.assertEqual(topic_subject(request), "", request)
+
+    def test_no_shop_parts_and_only_checked_facts(self):
+        from reo.core.tools.site_templates import render_topic
+        page = render_topic(self.CONTENT, "make a website about enzo ferrari")
+        for shop in ("info@ferrari.com", "Bengaluru", "+91", "Best shop ever", "What people say", "<form"):
+            self.assertNotIn(shop, page)
+        self.assertIn("data-count='9'", page)
+        self.assertNotIn("data-count='1947'", page)  # a year is not a counter
+        self.assertNotIn("data-count='23'", page)    # a number the article does not give
+        self.assertIn("Born in Modena", page)
+        self.assertNotIn("1666", page)               # a date the article does not give
+        self.assertNotIn("Won 23 championships", page)
+        self.assertIn("Italian racing driver and entrepreneur", page)  # Wikipedia's opening, not the retelling
+        self.assertNotIn("A made-up retelling", page)
+        self.assertIn("produced from 1962 to 1964", page)  # the car's own Wikipedia line
+        self.assertNotIn("A wrong line from the brain", page)
+        self.assertIn("Its own line", page)               # kept where Wikipedia had nothing
+        self.assertIn("https://upload.wikimedia.org/250gto.jpg", page)
+        self.assertIn("Wikipedia", page)                  # credit for the facts and photos
+
+    def test_a_thin_answer_still_gives_a_whole_page(self):
+        from reo.core.tools.site_templates import render_topic
+        page = render_topic({}, "make a website about the taj mahal")
+        self.assertIn("<h1", page)
+        self.assertIn("Taj Mahal", page)
+
+
 if __name__ == "__main__":
     unittest.main()

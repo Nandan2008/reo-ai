@@ -655,3 +655,209 @@ def wrap_app(app_html: str, request: str, title: str = "") -> str:
             f"<style>{APP_CSS % theme}</style></head><body><header class='top'><h1 class='hero-title'>{name}</h1>"
             "<p>Made for you by Reo</p></header><main class='frame'>" + app_html +
             "</main><footer>Your progress is saved in this browser.</footer></body></html>")
+
+
+# -- pages about a well-known subject -----------------------------------------------------------------
+# "a site about Enzo Ferrari and his cars": not a business and not a celebration. It gets a story, the real
+# numbers, a timeline and the famous things, with real facts and photos from Wikipedia (see tools/wiki.py), and
+# none of a shop's parts: no reviews, prices, contact form or made-up address.
+
+TOPIC_PROMPT = """You write the words for an information page about a well-known subject. Reply with ONE JSON
+object only, no other text. Use only facts you are sure are true, and the facts given with the request; leave a
+field out rather than guess. Never invent quotes, reviews, prices, addresses, phone numbers or emails. Keys:
+{"name": "the subject, e.g. Enzo Ferrari", "kind": "what it is in a few words, e.g. founder of Ferrari",
+ "tagline": "3-5 word label", "headline": "striking 4-8 word headline", "subline": "one sentence",
+ "cta": "main button text, e.g. Explore the cars",
+ "about": {"title": "...", "text": "3-4 sentences of true facts", "points": ["true fact", "true fact", "true fact"]},
+ "stats": [{"value": "16", "suffix": "", "label": "e.g. Constructors' titles"}, up to 4, only real numbers],
+ "timeline": [{"year": "1898", "text": "what happened"}, 5 to 8 of these, in order],
+ "items_title": "e.g. Legendary cars", "items": [{"name": "exact name, e.g. Ferrari 250 GTO",
+   "text": "one true line", "tag": "e.g. classic / modern"}, 6 of these, real and well known],
+ "features_title": "e.g. What makes Ferrari special", "features": [{"icon": "one emoji", "title": "...",
+   "text": "one line"}, 3 of these]}"""
+
+_TOPIC_RE = re.compile(
+    r"\b(?:about|based\s+on|on\s+the\s+(?:life|history)\s+of|tribute\s+to|history\s+of|all\s+about|dedicated\s+to|"
+    r"information\s+(?:about|on)|biography\s+of|story\s+of|fan\s+(?:site|page)\s+(?:for|of|about)|learn\s+about)\s+"
+    r"(?:the\s+)?(?!(?:my|our|me|us|your|his|her|their|this|that|it|how|what|why)\b)(?!an?\s)"
+    r"([A-Za-z0-9][\w'&.-]*(?:\s+[\w'&.-]+){0,5}?)"
+    r"(?=\s+(?:as|and|with|for|that|who|which|because|since|where|in|to|so|or|but|,)\b|[,.;!?]|$)", re.I)
+
+
+def topic_subject(request: str) -> str:
+    """The well-known subject of a page about someone or something ("Enzo Ferrari"), or ""."""
+    m = _TOPIC_RE.search(request or "")
+    if not m:
+        return ""
+    words = m.group(1).strip(" '")
+    words = re.sub(r"^(?:(?:the\s+)?(?:history|life|story|biography)\s+of\s+)?(?:the\s+)?", "", words, flags=re.I)
+    if re.search(r"\b(?:shop|store|business|company|clinic|studio|salon|restaurant|caf[eé]|bakery|startup)\b", words,
+                 re.I):
+        return ""  # "a site about our bakery" is a business page
+    small = {"of", "the", "and", "in", "on", "de", "da", "von", "van"}
+    return " ".join(w if any(ch.isupper() for ch in w) else (w if i and w in small else w.capitalize())
+                    for i, w in enumerate(words.split()))
+
+
+def is_topic(request: str) -> bool:
+    return bool(topic_subject(request))
+
+
+_TOPIC_CSS = """
+.timeline{position:relative;max-width:820px;margin:0 auto;padding-left:2.2rem}
+.timeline:before{content:'';position:absolute;left:.55rem;top:.4rem;bottom:.4rem;width:2px;
+  background:linear-gradient(var(--accent),var(--accent2))}
+.timeline .step{position:relative;margin-bottom:1.8rem}
+.timeline .step:before{content:'';position:absolute;left:-2.05rem;top:.35rem;width:14px;height:14px;border-radius:50%;
+  background:var(--accent);box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 25%,transparent)}
+.timeline b{font-family:var(--display);font-size:1.5rem;color:var(--accent);display:block;line-height:1.1}
+.source{font-size:.8rem;opacity:.7}.source a{color:inherit;text-decoration:underline}
+"""
+
+
+def _checked(value: str, facts: str, suffix: str = "") -> bool:
+    """The year or number appears in the Wikipedia article ("34k" is checked as 34,xxx)."""
+    digits = re.sub(r"[^\d.]", "", value or "").rstrip(".")
+    if not digits:
+        return False
+    if suffix.strip().lower() in ("k", "k+", "m", "m+"):
+        return bool(re.search(rf"\b{re.escape(digits)}[,.]?\d{{3}}", facts) or
+                    re.search(rf"\b{re.escape(digits)}\s*(?:thousand|million)", facts, re.I))
+    plain = digits.split(".")[0]
+    grouped = f"{int(plain):,}" if plain.isdigit() else plain
+    if plain.isdigit() and int(plain) < len(_NUMBER_WORDS) and re.search(rf"\b{_NUMBER_WORDS[int(plain)]}\b", facts, re.I):
+        return True  # "nine World Drivers' Championships"
+    return bool(re.search(rf"(?<![\d,.]){re.escape(plain)}(?![\d,])", facts)
+                or re.search(rf"(?<![\d,.]){re.escape(grouped)}(?![\d])", facts))
+
+
+_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+                 "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
+
+
+def render_topic(content: dict[str, Any], request: str) -> str:
+    """An information page about a well-known subject, from the brain's words and Wikipedia's photos."""
+    c = content if isinstance(content, dict) else {}
+    photos = c.get("_photos") if isinstance(c.get("_photos"), dict) else {}
+    subject_photo = str(photos.get("subject") or "")
+    item_photos = [str(p or "") for p in _list(photos.get("items"))]
+    item_text = [str(t or "") for t in _list(c.get("_item_text"))]
+    source = str(c.get("_source") or "")
+    key = theme_for(f"{request} {c.get('kind', '')}")
+    theme = THEMES[key]
+    pool = photos_for(f"{request} {c.get('kind', '')}", key)
+    name = _s(c.get("name"), topic_subject(request) or "Our story", 60)
+    kind = _s(c.get("kind"), "", 80)
+    headline = _s(c.get("headline"), html.unescape(name), 90)
+    subline = _s(c.get("subline"), kind or f"The story of {html.unescape(name)}.", 220)
+    cta = _s(c.get("cta"), "Explore", 30)
+    about = c.get("about") if isinstance(c.get("about"), dict) else {}
+    items = _dicts(c.get("items"), 9)
+    features = _dicts(c.get("features"), 3)
+    facts = str(c.get("_facts") or "")
+    steps = [t for t in _dicts(c.get("timeline"), 8) if _s(t.get("text"), "", 10)
+             and (not facts or _checked(str(t.get("year", "")), facts))]
+    real = [p for p in item_photos if p]
+
+    def pic(n: int, fallback: int, w: int = 1200, h: int = 900) -> str:
+        """A real photo when Wikipedia had one, else a themed stock photo."""
+        return html.escape(real[n % len(real)]) if real else _photo(pool, fallback, w, h)
+
+    hero = html.escape(real[0]) if real else (html.escape(subject_photo) if subject_photo else _photo(pool, 0, 1920, 1200))
+    portrait = html.escape(subject_photo) if subject_photo else pic(1, 1, 900, 1100)
+    first, _, rest = html.unescape(name).partition(" ")
+    logo = f"{html.escape(first)}<span>{(' ' + html.escape(rest)) if rest else '.'}</span>"
+    fonts = "&".join(f"family={quote(f)}:wght@400;500;600;700;800" if f not in ("Archivo Black",) else f"family={quote(f)}"
+                     for f in dict.fromkeys((theme["display"], theme["body"])))
+    last = _s(c.get("items_title"), "Highlights", 120).split()[-1]
+    items_word = "Explore" if last.lower() in html.unescape(name).lower() else last.capitalize()
+    links = [("about", "Story")] + ([("timeline", "Timeline")] if steps else []) + \
+            ([("items", items_word)] if items else []) + \
+            ([("highlights", "Highlights")] if features else [])
+    out: list[str] = [
+        "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'>",
+        "<meta name='viewport' content='width=device-width, initial-scale=1.0'>",
+        f"<title>{name}{(' — ' + kind) if kind else ''}</title>",
+        f"<link rel='preconnect' href='https://fonts.googleapis.com'>"
+        f"<link href='https://fonts.googleapis.com/css2?{fonts}&display=swap' rel='stylesheet'>",
+        f"<style>{CSS % theme}{_TOPIC_CSS}</style></head><body>",
+        f"<nav><div class='wrap'><a class='logo' href='#top'>{logo}</a><div class='links'>"
+        + "".join(f"<a href='#{i}'>{t}</a>" for i, t in links)
+        + f"</div><a class='btn' href='#{'items' if items else 'about'}'>{cta}</a>"
+          "<button class='burger' aria-label='Menu'>☰</button></div></nav>",
+        f"<header class='hero' id='top'><div class='bgimg'><img src='{hero}' alt='{name}'></div>"
+        f"<div class='blob a'></div><div class='blob b'></div><div class='wrap'>"
+        f"<span class='eyebrow'>{_s(c.get('tagline'), kind or 'The story', 50)}</span>"
+        f"<h1 class='hero-title'>{headline}</h1><p>{subline}</p><div class='row'>"
+        f"<a class='btn' href='#{'items' if items else 'about'}'>{cta}</a>"
+        f"<a class='btn ghost' href='#about'>Read the story</a></div></div><div class='scroll-hint'></div></header>",
+    ]
+    points = [p for p in _list(about.get("points")) if isinstance(p, str)
+              and (not facts or all(_checked(n, facts) for n in re.findall(r"\d[\d,.]*", p)))][:4]
+    story = _s(about.get("text"), subline, 900)
+    lead = str(c.get("_lead") or "")
+    if lead:
+        # Wikipedia's own opening is true; a small brain's retelling of it sometimes is not.
+        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", lead.strip())
+        story = html.escape(" ".join(sentences[:4])[:900])
+    out.append(
+        f"<section id='about'><div class='wrap about'><div class='pics'><img src='{portrait}' alt='{name}'>"
+        + (f"<img class='small' src='{pic(1, 2, 600, 600)}' alt='{name}'>" if len(real) > 1 or not subject_photo else "")
+        + f"</div><div><span class='eyebrow'>The story</span><h2>{_s(about.get('title'), html.unescape(name), 80)}</h2>"
+        f"<p class='muted'>{story}</p>"
+        + (("<ul class='points'>" + "".join(f"<li>{_s(p, '', 140)}</li>" for p in points) + "</ul>") if points else "")
+        + "</div></div></section>")
+    cells: list[str] = []
+    for st in _dicts(c.get("stats"), 4):
+        value = re.sub(r"[^\d.]", "", str(st.get("value", "")))
+        if re.fullmatch(r"1[5-9]\d\d|20\d\d", value):
+            continue  # a year counts up as "1,947": years belong in the timeline
+        if facts and not _checked(value, facts, str(st.get("suffix", ""))):
+            continue  # a number Wikipedia does not give is left out rather than risk a wrong one
+        if value and _s(st.get("label"), "", 60):
+            cells.append(f"<div><strong><span data-count='{value}'>0</span>{_s(st.get('suffix'), '', 4)}</strong>"
+                         f"<span>{_s(st.get('label'), '', 60)}</span></div>")
+    if len(cells) >= 2:
+        out.append(f"<section class='dark' style='padding:4.5rem 0'><div class='wrap stats' "
+                   f"style='grid-template-columns:repeat({len(cells)},1fr)'>{''.join(cells)}</div></section>")
+    if steps:
+        out.append("<section id='timeline'><div class='wrap'><div class='head'><span class='eyebrow'>Through the years"
+                   f"</span><h2>Timeline</h2></div><div class='timeline'>"
+                   + "".join(f"<div class='step'><b>{_s(t.get('year'), '', 12)}</b>"
+                             f"<p class='muted'>{_s(t.get('text'), '', 240)}</p></div>" for t in steps)
+                   + "</div></div></section>")
+    if items:
+        tags = list(dict.fromkeys(_s(i.get("tag"), "", 30) for i in items if _s(i.get("tag"), "", 30)))[:4]
+        useful = 1 < len(tags) < len([i for i in items if _s(i.get("tag"), "", 30)])
+        filters = ("<div class='filters'><button class='on' data-f='all'>All</button>"
+                   + "".join(f"<button data-f='{t}'>{t}</button>" for t in tags) + "</div>") if useful else ""
+        cards = []
+        for n, it in enumerate(items):
+            photo = item_photos[n] if n < len(item_photos) and item_photos[n] else ""
+            src = html.escape(photo) if photo else _photo(pool, 3 + n)
+            tag = _s(it.get("tag"), "", 30)
+            known = item_text[n] if n < len(item_text) else ""
+            line = html.escape(known) if known else _s(it.get("text"), "", 220)  # Wikipedia's line is checked
+            cards.append(f"<article class='card' data-f='{tag}'><div class='ph'><img src='{src}' "
+                         f"alt='{_s(it.get('name'), 'Item', 60)}' loading='lazy'></div><div class='body'>"
+                         f"<h3>{_s(it.get('name'), '', 60)}</h3><p class='muted'>{line}</p>"
+                         + (f"<span class='tag'>{tag}</span>" if tag else "") + "</div></article>")
+        out.append(f"<section id='items' class='alt'><div class='wrap'><div class='head'><span class='eyebrow'>"
+                   f"{name}</span><h2>{_s(c.get('items_title'), 'Highlights', 60)}</h2></div>{filters}"
+                   f"<div class='grid'>{''.join(cards)}</div></div></section>")
+    if features:
+        out.append(
+            f"<section id='highlights' class='dark'><div class='wrap'><div class='head'><span class='eyebrow'>"
+            f"Why it matters</span><h2>{_s(c.get('features_title'), 'What makes it special', 60)}</h2></div>"
+            "<div class='features'>"
+            + "".join(f"<div class='feature'><div class='ic'>{_icon(f.get('icon'), str(f.get('title', '')))}</div>"
+                      f"<h3>{_s(f.get('title'), '', 60)}</h3><p class='muted'>{_s(f.get('text'), '', 200)}</p></div>"
+                      for f in features) + "</div></div></section>")
+    credit = (f"<span class='source'>Facts and photos: <a href='{html.escape(source)}'>Wikipedia</a> "
+              "and Wikimedia Commons</span>") if source or real else "<span class='source'>A fan page</span>"
+    out.append(f"<footer><div class='wrap'><div class='cols'><div><div class='logo'>{logo}</div>"
+               f"<p class='muted' style='margin-top:1rem;max-width:38ch'>{subline}</p></div><div><b>Explore</b>"
+               + "".join(f"<a href='#{i}'>{t}</a>" for i, t in links)
+               + f"</div><div></div></div><div class='base'>{credit}<span>Made with Reo</span></div></div></footer>")
+    out.append(SCRIPT + "</body></html>")
+    return "".join(out)

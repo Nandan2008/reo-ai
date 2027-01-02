@@ -292,6 +292,7 @@ class SpeechSegmenter:
     MAX_FRAMES = 75       # 6 s cap
     MIN_SPEECH_FRAMES = 2
     PRE_ROLL = 4          # frames kept from before the start so the first consonant is not clipped
+    VOICE_SHARE = 0.12    # a frame under this share of the speaker's loudness counts as a pause
 
     def __init__(self) -> None:
         self.noise = 12.0
@@ -300,6 +301,7 @@ class SpeechSegmenter:
         self._loud = 0
         self._quiet = 0
         self._speech = 0
+        self._voice = 0.0  # how loud the speaker is in the utterance in progress
         self.active = False
 
     def threshold(self) -> float:
@@ -331,18 +333,23 @@ class SpeechSegmenter:
                 self.active = True
                 self._frames = list(self._pre)
                 self._speech, self._quiet = self._loud, 0
+                self._voice = rms
                 self._pre.clear()
                 self._loud = 0
             return None
         self._frames.append(samples.copy())
+        # Once someone is talking, a fan or a noisy room is far quieter than their voice: judge the pause
+        # against the voice itself, so the utterance ends when they stop and not when the room goes silent.
+        loud = rms > max(self.threshold(), self._voice * self.VOICE_SHARE)
         if loud:
             self._speech += 1
             self._quiet = 0
+            self._voice = max(self._voice * 0.98, rms)
         else:
             self._quiet += 1
         if self._quiet >= self.END_FRAMES or len(self._frames) >= self.MAX_FRAMES:
             frames, speech = self._frames, self._speech
-            self.active, self._frames, self._speech, self._quiet = False, [], 0, 0
+            self.active, self._frames, self._speech, self._quiet, self._voice = False, [], 0, 0, 0.0
             if speech >= self.MIN_SPEECH_FRAMES:
                 return np.concatenate(frames)
         return None
@@ -728,10 +735,26 @@ class WakeListener:
             self._finish_capture()  # the transcriber is stuck: close directly rather than listen forever
 
     def _queue(self, kind: str, pcm: Any, hint: float) -> None:
+        if kind == "partial" and self._utterances.qsize() > 0:
+            return  # the transcriber is busy: the live display can skip a refresh, a request cannot
+        try:
+            self._utterances.put_nowait((kind, pcm, hint))
+            return
+        except queue.Full:
+            if kind != "final":
+                return  # the transcriber is behind (continuous speech nearby): skip, never block the microphone
+        # A finished utterance may be the request itself: make room by dropping a waiting preview or early look.
+        with self._utterances.mutex:
+            waiting = self._utterances.queue
+            for i, item in enumerate(waiting):
+                if item[0] in ("partial", "early"):
+                    del waiting[i]
+                    self._utterances.unfinished_tasks -= 1
+                    break
         try:
             self._utterances.put_nowait((kind, pcm, hint))
         except queue.Full:
-            pass  # the transcriber is behind (continuous speech nearby): skip, never block the microphone
+            log.warning("transcriber is stuck: an utterance was skipped")
 
     def _run(self, stop: threading.Event) -> None:
         try:

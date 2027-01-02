@@ -499,12 +499,51 @@ class Orchestrator:
                 break
         return render_site(content, request)  # always whole: anything missing is filled in
 
+    async def _design_topic(self, request: str, subject: str) -> str:
+        """A page about a well-known subject: true facts and real photos from Wikipedia, the brain's words, and none
+        of a shop's parts. Made by either brain; without Wikipedia it still works, from the brain alone."""
+        from .tools import wiki
+        from .tools.site_templates import TOPIC_PROMPT, parse_content, render_topic
+
+        try:
+            facts = await asyncio.wait_for(wiki.subject_facts(subject), 12)
+        except Exception:  # noqa: BLE001 - offline: the brain writes from what it knows
+            facts = {}
+        prompt = request
+        if facts.get("extract"):
+            body = facts.get("text", "")[len(facts["extract"]):].strip()[:5000]
+            prompt += (f"\n\nFacts from Wikipedia about {facts.get('title', subject)} (use only these for dates and "
+                       f"numbers):\n{facts['extract']}\n\n{body}")
+        content: dict[str, Any] = {}
+        for _ in range(2):
+            try:
+                content = parse_content(await self._ask_text(TOPIC_PROMPT, prompt, 400))
+            except (TimeoutError, ProviderError):
+                content = {}
+            if len(content) >= 6:
+                break
+        names = [str(i.get("name", "")) for i in content.get("items") or [] if isinstance(i, dict)][:9]
+        try:
+            found = await asyncio.wait_for(wiki.about_items(names, subject), 20) if names else []
+        except Exception:  # noqa: BLE001 - themed stock photos and the brain's own lines instead
+            found = []
+        content["_photos"] = {"subject": facts.get("image", ""), "items": [f.get("image", "") for f in found]}
+        content["_item_text"] = [f.get("text", "") for f in found]
+        content["_source"] = facts.get("url", "")
+        content["_facts"] = facts.get("text") or facts.get("extract", "")
+        content["_lead"] = facts.get("extract", "")
+        return render_topic(content, request)
+
     async def _design_page(self, request: str) -> str | None:
         """A whole page for the request, written to the design brief. A page that falls short of it is sent back once
         with what is missing, and the better of the two is kept. None when no page came back."""
         from .tools.site_builder import DESIGN_BRIEF, extract_html, is_app, shortfalls
 
         app = is_app(request)
+        from .tools.site_templates import topic_subject
+        subject = "" if app else topic_subject(request)
+        if subject:
+            return await self._design_topic(request, subject)
         if self._local_first():
             return await self._design_local(request)
         best: str | None = None

@@ -123,6 +123,44 @@ class ListeningLengthTests(unittest.TestCase):
         self.assertTrue(self.close(12.0, pause=0, speaking=False))
 
 
+class PauseInANoisyRoomTests(unittest.TestCase):
+    """A fan or a noisy room must not keep Reo waiting after the speaker has stopped."""
+
+    def ended_at(self, noise: float) -> int | None:
+        import numpy as np
+        from reo.core.wake import SpeechSegmenter
+        seg = SpeechSegmenter()
+        seg.END_FRAMES, seg.MAX_FRAMES = 8, 120  # as when taking a request
+        rng = np.random.default_rng(1)
+        for i in range(130):
+            level = 8 if i < 30 else (2500 if i < 68 else noise)  # quiet room, 3 s of talking, then the room
+            x = (rng.standard_normal(1280) * level).astype(np.int16)
+            if seg.feed(x, float(np.sqrt(np.mean(x.astype(np.float32) ** 2)))) is not None:
+                return i - 30
+        return None
+
+    def test_the_utterance_ends_when_the_speaker_stops(self) -> None:
+        for noise in (8, 60, 150, 250):
+            end = self.ended_at(noise)
+            self.assertIsNotNone(end, noise)
+            assert end is not None
+            self.assertLess(end, 38 + 12, f"noise {noise}: still 'talking' long after the speaker stopped")
+
+    def test_a_finished_request_is_never_dropped_for_a_preview(self) -> None:
+        import queue
+        from reo.core.wake import WakeListener
+        w = WakeListener(lambda *a: None)
+        w._utterances = queue.Queue(maxsize=3)
+        for _ in range(3):
+            w._utterances.put_nowait(("early", None, 0.0))
+        w._queue("partial", None, 0.0)  # skipped: the transcriber is busy
+        w._queue("final", "the request", 1.0)
+        kinds = [item[0] for item in list(w._utterances.queue)]
+        self.assertEqual(kinds.count("final"), 1)
+        self.assertNotIn("partial", kinds)
+        self.assertEqual(w._utterances.unfinished_tasks, 3)
+
+
 class CallSoonTests(unittest.TestCase):
     def test_plain_functions_and_failures_do_not_break_the_loop(self) -> None:
         ran = []
